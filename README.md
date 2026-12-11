@@ -282,8 +282,11 @@ bin/local-llm --help                      # CLI from a checkout (same as: python
 Use the client as a library (needs a running proxy):
 
 ```bash
-pip install "local-llm @ git+https://github.com/your-github/local-llm.git@v0.9.2"
+pip install "local-llm @ git+https://github.com/wsyccc/local-llm.git@v0.9.2"   # import local_llm
 ```
+
+Installing by tag over https only works while the GitHub repo is public; if it is still private you need read access
+to it (a GitHub account with access and a credential helper or token), otherwise pip fails at `git clone`.
 
 ```python
 from local_llm.client import Client, KeyFile

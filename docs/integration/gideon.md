@@ -11,7 +11,7 @@
 ## 1. Install: pin a git tag (requirement 1)
 
 ```bash
-pip install "local-llm @ git+https://github.com/your-github/local-llm.git@v0.1.0"
+pip install "local-llm @ git+https://github.com/wsyccc/local-llm.git@v0.9.2"
 ```
 
 - The runtime uses **the standard library only** (`dependencies` in `pyproject.toml` is empty); Python >= 3.12, tests

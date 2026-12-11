@@ -3,7 +3,7 @@
 Also in: ops
 
 ## Symptom
-- 2026-10-25 on friday, this repo's v0.1.0: `pip install "local-llm @ git+https://github.com/your-github/local-llm.git@v0.1.0"` →
+- 2026-10-25 on friday, this repo's v0.1.0: `pip install "local-llm @ git+https://github.com/wsyccc/local-llm.git@v0.1.0"` →
   `× git rev-parse HEAD did not run successfully … fatal: ambiguous argument 'HEAD': unknown revision` → `Failed to build 'local-llm'`.
 - `git ls-remote` showed `refs/tags/v0.1.0`, but the remote had no branch at all (pushing main had been blocked at the time, so only the tag was pushed).
 

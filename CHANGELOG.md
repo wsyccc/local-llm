@@ -352,6 +352,6 @@ First release (2026-10-25): the local model service moved out of the dev harness
   config rendered from server capabilities, a local relay that holds the real key).
 - Pitfalls and locks: `docs/pitfalls/` (39 entries, each with a lock). Machine-enforced dev discipline (not shipped with the package): `devtools/`, `githooks/`, `.claude/settings.json`.
 
-What callers need to do: install by tag (`pip install "local-llm @ git+https://github.com/your-github/local-llm.git@v0.1.0"`); integration in
+What callers need to do: install by tag (`pip install "local-llm @ git+https://github.com/wsyccc/local-llm.git@v0.1.0"`); integration in
 `docs/integration/gideon.md` (Gideon). Before friday switches to this repo's service, the old service has no `/v1/capabilities`,
 so the client gets `incompatible_server`.
