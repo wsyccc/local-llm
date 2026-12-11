@@ -1,0 +1,2108 @@
+{
+  "mutations": [
+    {
+      "label": "relay-end-marker-substring",
+      "why": "sse-eof-before-end-marker-is-a-transport-failure: the relay's \"did it finish\" check regresses to substring matching; a cut stream whose text mentions [DONE] / error gets no retryable event",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "    tail = b\"\".join(chunks)[-4096:]\n    return SSE.stream_finished(tail) or SSE.stream_errored(tail)\n",
+      "new": "    tail = b\"\".join(chunks[-8:])\n    return b\"[DONE]\" in tail or b'\"error\"' in tail\n",
+      "tests": [
+        "tests/test_relay.py::test_answer_text_mentioning_the_end_marker_is_not_a_finished_stream"
+      ],
+      "expect_red": [
+        "test_answer_text_mentioning_the_end_marker_is_not_a_finished_stream"
+      ]
+    },
+    {
+      "label": "shared-end-marker-substring",
+      "why": "sse-eof-before-end-marker-is-a-transport-failure: the end check shared by proxy and relay uses substring matching",
+      "file": "src/local_llm/_internal/sse.py",
+      "old": "    return any(ln.strip() in STREAM_END_LINES for ln in lines)\n",
+      "new": "    return b\"[DONE]\" in (tail or b\"\") or b\"message_stop\" in (tail or b\"\")\n",
+      "tests": [
+        "tests/test_sched.py::test_stream_finished_matches_whole_end_lines_not_text_inside_the_answer"
+      ],
+      "expect_red": [
+        "test_stream_finished_matches_whole_end_lines_not_text_inside_the_answer"
+      ]
+    },
+    {
+      "label": "relay-sock-from-conn-after-getresponse",
+      "why": "http-client-connection-close-nulls-conn-sock: socket taken from conn.sock after getresponse (None with Connection: close) -> read idle timeout silently not set",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "            chunks: List[bytes] = []\n            if sock is not None:\n",
+      "new": "            chunks: List[bytes] = []\n            sock = conn.sock\n            if sock is not None:\n",
+      "tests": [
+        "tests/test_relay.py::test_read_idle_timeout_applies_after_the_response_head"
+      ],
+      "expect_red": [
+        "test_read_idle_timeout_applies_after_the_response_head"
+      ]
+    },
+    {
+      "label": "client-conn-sock-after-getresponse",
+      "why": "http-client-connection-close-nulls-conn-sock: the client sets the timeout via conn.sock when reading a non-streaming answer -> AttributeError",
+      "file": "src/local_llm/client/core.py",
+      "old": "            sock.settimeout(max(0.1, left))\n",
+      "new": "            conn.sock.settimeout(max(0.1, left))\n",
+      "tests": [
+        "tests/test_client.py::test_non_stream_parses_message_tool_calls_and_usage"
+      ],
+      "expect_red": [
+        "test_non_stream_parses_message_tool_calls_and_usage"
+      ]
+    },
+    {
+      "label": "toolloop-accepts-union-types",
+      "why": "mlx-vlm-protocol-gaps-with-agent-clients: union types in tool parameters sent as is -> the engine's streaming parser crashes midway",
+      "file": "src/local_llm/agent/toolloop.py",
+      "old": "    if unions:\n        raise ValueError(",
+      "new": "    if False:\n        raise ValueError(",
+      "tests": [
+        "tests/test_toolloop.py::test_union_typed_tool_parameters_are_refused_before_any_request"
+      ],
+      "expect_red": [
+        "test_union_typed_tool_parameters_are_refused_before_any_request"
+      ]
+    },
+    {
+      "label": "deploycfg-accepts-host-names",
+      "why": "outside-the-allowlist-is-a-silent-drop: the allowlist accepts host names -> the proxy's literal IP comparison never matches and pfctl cannot resolve them, so the whole ruleset fails to load",
+      "file": "src/local_llm/serve/deploycfg.py",
+      "old": "    if hosts:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_deploycfg.py::test_allowlist_takes_ip_addresses_not_host_names"
+      ],
+      "expect_red": [
+        "test_allowlist_takes_ip_addresses_not_host_names"
+      ]
+    },
+    {
+      "label": "sched-cutter-registered-outside-the-lock",
+      "why": "cancel-vs-result-needs-the-setter-in-the-same-lock: reads \"preempted?\" first and registers the disconnect callback outside the lock -> preempted between read and registration = zero disconnects",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "        with self._lock:\n            self._cancel = fn\n            fire = self._preempted\n",
+      "new": "        fire = self._preempted\n        self._cancel = fn\n",
+      "tests": [
+        "tests/test_pitfalls_serve.py::test_preempt_racing_the_cutter_registration_cuts_exactly_once"
+      ],
+      "expect_red": [
+        "test_preempt_racing_the_cutter_registration_cuts_exactly_once"
+      ]
+    },
+    {
+      "label": "proxy-message-without-english-tag",
+      "why": "agent-clients-judge-retry-by-message-text: the proxy's rejection / cut-off messages lose the English wording agent clients match on -> Pi judges them non-retryable",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "    return \"%s (HTTP %d, retry after %ds): %s\" % (tag, int(status), int(retry_after_s), why)\n",
+      "new": "    return why\n",
+      "tests": [
+        "tests/test_sched.py::test_proxy_errors_are_retryable_for_clients_that_only_read_the_message_text",
+        "tests/test_proxy.py::test_client_message_carries_an_english_retryable_marker"
+      ],
+      "expect_red": [
+        "test_proxy_errors_are_retryable_for_clients_that_only_read_the_message_text"
+      ]
+    },
+    {
+      "label": "client-thinking-off-carries-effort",
+      "why": "reasoning-effort-alone-turns-thinking-on: the effort field is still sent with thinking off -> the engine thinks anyway",
+      "file": "src/local_llm/client/core.py",
+      "old": "        return {caps.thinking_switch_field: False}\n",
+      "new": "        return {caps.thinking_switch_field: False, caps.thinking_effort_field: caps.thinking_efforts[0]}\n",
+      "tests": [
+        "tests/test_client.py::test_thinking_fields_follow_the_server_capabilities"
+      ],
+      "expect_red": [
+        "test_thinking_fields_follow_the_server_capabilities"
+      ]
+    },
+    {
+      "label": "relay-keeps-ignored-fields",
+      "why": "chat-template-kwargs-is-ignored-by-the-engine: the relay forwards chat_template_kwargs that the engine never reads (readers think it works)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "    for k in ignored_fields:\n        out.pop(k, None)\n",
+      "new": "    for k in ():\n        out.pop(k, None)\n",
+      "tests": [
+        "tests/test_relay.py::test_thinking_fields_written_top_level_and_max_tokens_capped"
+      ],
+      "expect_red": [
+        "test_thinking_fields_written_top_level_and_max_tokens_capped"
+      ]
+    },
+    {
+      "label": "client-reuses-the-first-seed",
+      "why": "identical-requests-give-identical-output: retries reuse the first seed -> same input same output, the retry is wasted",
+      "file": "src/local_llm/client/core.py",
+      "old": "            r.seed = seed if seed is not None else int(self.rand_seed())\n",
+      "new": "            r.seed = seed if seed is not None else (r.seed if r.seed is not None else int(self.rand_seed()))\n",
+      "tests": [
+        "tests/test_gideon_contract.py::test_req5_retries_reseed_unless_pinned_and_thinking_is_sent_the_way_the_engine_reads_it"
+      ],
+      "expect_red": [
+        "test_req5_retries_reseed_unless_pinned_and_thinking_is_sent_the_way_the_engine_reads_it"
+      ]
+    },
+    {
+      "label": "client-seed-zero-swallowed",
+      "why": "zero-is-not-missing: `seed or random` swallows a pinned seed 0",
+      "file": "src/local_llm/client/core.py",
+      "old": "            r.seed = seed if seed is not None else int(self.rand_seed())\n",
+      "new": "            r.seed = seed or int(self.rand_seed())\n",
+      "tests": [
+        "tests/test_pitfalls_client.py::test_pinned_seed_zero_and_retry_after_zero_are_values_not_missing"
+      ],
+      "expect_red": [
+        "test_pinned_seed_zero_and_retry_after_zero_are_values_not_missing"
+      ]
+    },
+    {
+      "label": "client-priority-gets-a-default",
+      "why": "every-call-must-carry-a-priority: priority gets a default -> old callers that do not set a tier all jump the queue at the proxy's declared caller tier",
+      "file": "src/local_llm/client/core.py",
+      "old": "    def chat(self, messages: Sequence[Mapping], *, purpose: str, max_tokens: int, budget_s: float, priority: str,\n",
+      "new": "    def chat(self, messages: Sequence[Mapping], *, purpose: str, max_tokens: int, budget_s: float, priority: str = \"interactive\",\n",
+      "tests": [
+        "tests/test_client.py::test_priority_has_no_default_and_unknown_priority_is_a_programming_error"
+      ],
+      "expect_red": [
+        "test_priority_has_no_default_and_unknown_priority_is_a_programming_error"
+      ]
+    },
+    {
+      "label": "proxy-binds-loopback",
+      "why": "proxy-listens-on-the-lan-address-only: the proxy rebinds to loopback -> no LAN caller can connect",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "        srv = serve(settings, (deploy.lan_addr, deploy.proxy_port))\n",
+      "new": "        srv = serve(settings, (\"127.0.0.1\", deploy.proxy_port))\n",
+      "tests": [
+        "tests/test_pitfalls_serve.py::test_proxy_binds_only_the_lan_address_and_advertises_it"
+      ],
+      "expect_red": [
+        "test_proxy_binds_only_the_lan_address_and_advertises_it"
+      ]
+    },
+    {
+      "label": "client-background-sent-non-stream",
+      "why": "background-must-stream-to-be-preemptible: background tier sent with the caller's stream=False -> the engine cannot preempt non-streaming requests",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return priority != \"interactive\"\n",
+      "new": "    return False\n",
+      "tests": [
+        "tests/test_client.py::test_background_always_streams_and_the_proxy_sees_the_declared_priority"
+      ],
+      "expect_red": [
+        "test_background_always_streams_and_the_proxy_sees_the_declared_priority"
+      ]
+    },
+    {
+      "label": "client-nonstream-header-wait-is-first-byte-only",
+      "why": "nonstream-header-wait-includes-generation: non-streaming header wait only covers time-to-first-token -> somewhat longer full answers time out spuriously",
+      "file": "src/local_llm/client/core.py",
+      "old": "        t += max(0, int(max_tokens)) / DECODE_TPS_FLOOR\n",
+      "new": "        t += 0\n",
+      "tests": [
+        "tests/test_client.py::test_non_stream_waits_for_the_whole_generation_not_just_the_first_byte"
+      ],
+      "expect_red": [
+        "test_non_stream_waits_for_the_whole_generation_not_just_the_first_byte"
+      ]
+    },
+    {
+      "label": "client-eof-is-bad-response",
+      "why": "sse-eof-before-end-marker-is-a-transport-failure: EOF before [DONE] classified as bad_response -> the caller switches to its fallback immediately",
+      "file": "src/local_llm/client/core.py",
+      "old": "        return FAIL_UNREACHABLE, None, \"\", \"stream ended before [DONE]",
+      "new": "        return FAIL_BAD_RESPONSE, None, \"\", \"stream ended before [DONE]",
+      "tests": [
+        "tests/test_client.py::test_bare_eof_before_done_is_a_transport_failure_and_is_retried"
+      ],
+      "expect_red": [
+        "test_bare_eof_before_done_is_a_transport_failure_and_is_retried"
+      ]
+    },
+    {
+      "label": "run-budget-ignores-the-correction-round",
+      "why": "correction-round-needs-its-own-context-budget: first-round material packed to the single-round budget, the correction round overflows the window",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return X.input_budget(max_tokens, window=window) - int(max_tokens) - CORRECTION_PROMPT_TOKENS\n",
+      "new": "    return X.input_budget(max_tokens, window=window)\n",
+      "tests": [
+        "tests/test_context.py::test_budgets_follow_the_window_the_caller_passes_in"
+      ],
+      "expect_red": [
+        "test_budgets_follow_the_window_the_caller_passes_in"
+      ]
+    },
+    {
+      "label": "pack-budget-follows-the-engine-window",
+      "why": "engine-window-is-not-the-packing-budget: packing material follows the engine window -> callers' wall-clock budgets all exceeded",
+      "file": "src/local_llm/client/context.py",
+      "old": "    return input_budget(max_tokens, window=min(int(pack_window), int(window)))\n",
+      "new": "    return input_budget(max_tokens, window=int(window))\n",
+      "tests": [
+        "tests/test_context.py::test_budgets_follow_the_window_the_caller_passes_in"
+      ],
+      "expect_red": [
+        "test_budgets_follow_the_window_the_caller_passes_in"
+      ]
+    },
+    {
+      "label": "estimate-bytes-over-4",
+      "why": "token-estimate-not-bytes-over-4: token estimate replaced by bytes / 4 -> logs / JSON underestimated by more than half",
+      "file": "src/local_llm/client/context.py",
+      "old": "    n = 0\n    for m in _PIECE.finditer(text or \"\"):\n",
+      "new": "    return len((text or \"\").encode(\"utf-8\")) // 4\n    n = 0\n    for m in _PIECE.finditer(text or \"\"):\n",
+      "tests": [
+        "tests/test_context.py::test_estimate_never_undercounts_real_tokens"
+      ],
+      "expect_red": [
+        "test_estimate_never_undercounts_real_tokens"
+      ]
+    },
+    {
+      "label": "run-skips-validating-the-correction",
+      "why": "run-blanks-the-text-on-invalid-output: the correction round's text skips validate -> callers cannot record in validate what the model last wrote",
+      "file": "src/local_llm/client/core.py",
+      "old": "probs2 = _with_truncation(second, list(validate(second.text) or ()), max_tokens)",
+      "new": "probs2 = _with_truncation(second, list(probs), max_tokens)",
+      "tests": [
+        "tests/test_pitfalls_client.py::test_run_validate_sees_every_rounds_text_though_the_result_is_blanked"
+      ],
+      "expect_red": [
+        "test_run_validate_sees_every_rounds_text_though_the_result_is_blanked"
+      ]
+    },
+    {
+      "label": "memprobe-bare-sysctl",
+      "why": "macos-memory-level-misses-metal: bare system command names -> not found on the PATH of pm2 / launchd / ssh -> unreadable",
+      "file": "src/local_llm/_internal/memprobe.py",
+      "old": "SYSCTL_BIN = \"/usr/sbin/sysctl\"\n",
+      "new": "SYSCTL_BIN = \"sysctl\"\n",
+      "tests": [
+        "tests/test_pitfalls_memory.py::test_memprobe_runs_system_tools_by_absolute_path_and_unreadable_is_none"
+      ],
+      "expect_red": [
+        "test_memprobe_runs_system_tools_by_absolute_path_and_unreadable_is_none"
+      ]
+    },
+    {
+      "label": "memprobe-trusts-the-pressure-level",
+      "why": "macos-memory-level-misses-metal: only the memory-pressure figure trusted (Metal dirty pages not counted) -> a resident model looks idle",
+      "file": "src/local_llm/_internal/memprobe.py",
+      "old": "    return min(xs) if xs else None\n",
+      "new": "    return max(xs) if xs else None\n",
+      "tests": [
+        "tests/test_embedgate.py::test_available_mb_takes_the_smaller_of_the_two_measures"
+      ],
+      "expect_red": [
+        "test_available_mb_takes_the_smaller_of_the_two_measures"
+      ]
+    },
+    {
+      "label": "capabilities-drop-caveats",
+      "why": "qwen-reads-repeated-digits-one-short: measured pitfalls not delivered to callers via the capabilities endpoint",
+      "file": "src/local_llm/serve/capabilities.py",
+      "old": "            \"caveats\": list(m.caveats),\n",
+      "new": "            \"caveats\": [],\n",
+      "tests": [
+        "tests/test_pitfalls_serve.py::test_model_caveats_reach_callers_through_capabilities"
+      ],
+      "expect_red": [
+        "test_model_caveats_reach_callers_through_capabilities"
+      ]
+    },
+    {
+      "label": "health-probe-as-short-as-the-upstream-check",
+      "why": "health-probe-timeout-must-outlast-the-upstream-check: probe timeout equals the proxy's own engine check -> an unreachable engine shows up as an unreachable proxy",
+      "file": "src/local_llm/serve/health.py",
+      "old": "    return 3 * float(C.ENGINE_HEALTH_TIMEOUT_S)\n",
+      "new": "    return float(C.ENGINE_HEALTH_TIMEOUT_S)\n",
+      "tests": [
+        "tests/test_health.py::test_probe_timeout_outlasts_the_proxys_own_engine_timeout"
+      ],
+      "expect_red": [
+        "test_probe_timeout_outlasts_the_proxys_own_engine_timeout"
+      ]
+    },
+    {
+      "label": "pf-without-the-loopback-pass",
+      "why": "macos-pf-anchor-allowlist-facts: rules do not allow lo0 -> proxy-to-engine loopback dropped, the whole service down",
+      "file": "src/local_llm/serve/pf.py",
+      "old": "        f\"pass in quick on lo0 proto tcp from any to any port {ports} no state\\n\"\n",
+      "new": "",
+      "tests": [
+        "tests/test_pf.py::test_pf_rules_pass_loopback_then_whitelist_then_drop_the_rest"
+      ],
+      "expect_red": [
+        "test_pf_rules_pass_loopback_then_whitelist_then_drop_the_rest"
+      ]
+    },
+    {
+      "label": "reach-unknown-machine-goes-direct",
+      "why": "outside-the-allowlist-is-a-silent-drop: unregistered machines treated as direct -> pf drops packets, waiting out connect timeouts x retries",
+      "file": "src/local_llm/client/reach.py",
+      "old": "    return Route(KIND_BLOCKED, machine=name,\n                 why=\"host %s is not on the direct-connect list",
+      "new": "    return Route(KIND_DIRECT, machine=name,\n                 why=\"host %s is not on the direct-connect list",
+      "tests": [
+        "tests/test_reach.py::test_plan_routes_by_declared_machine_name_not_by_address"
+      ],
+      "expect_red": [
+        "test_plan_routes_by_declared_machine_name_not_by_address"
+      ]
+    },
+    {
+      "label": "proxy-lets-the-caller-choose-the-model",
+      "why": "mlx-vlm-request-model-field-swaps-the-loaded-model: the proxy does not pin model -> the engine unloads the resident model to load whatever the caller wrote",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "                        out = dict(out, model=settings.pin_model)    # callers can't switch the model (see config.served_model)\n",
+      "new": "                        pass\n",
+      "tests": [
+        "tests/test_proxy.py::test_caller_cannot_choose_the_model"
+      ],
+      "expect_red": [
+        "test_caller_cannot_choose_the_model"
+      ]
+    },
+    {
+      "label": "pi-started-after-cancel",
+      "why": "cancel-flag-checked-only-in-wait-loops: cancellation not checked before starting Pi -> one still gets started after the termination signal",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "    if cancel.is_set():\n        return {\"rc\": None, \"killed\": False, \"why_killed\": \"cancelled before start\"",
+      "new": "    if False:\n        return {\"rc\": None, \"killed\": False, \"why_killed\": \"cancelled before start\"",
+      "tests": [
+        "tests/test_pi.py::test_pi_not_started_after_cancel"
+      ],
+      "expect_red": [
+        "test_pi_not_started_after_cancel"
+      ]
+    },
+    {
+      "label": "pi-empty-tools-list-passed",
+      "why": "pi-tools-flag-is-a-whitelist: an empty tool list passed as is -> Pi treats empty as everything enabled",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "    if tools is not None and not list(tools):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_pi.py::test_argv_isolates_the_run_and_only_opens_the_tools_asked_for"
+      ],
+      "expect_red": [
+        "test_argv_isolates_the_run_and_only_opens_the_tools_asked_for"
+      ]
+    },
+    {
+      "label": "sched-expire-in-wake-order",
+      "why": "simultaneous-deadlines-expire-in-queue-order: deadlines expiring at the same instant finish in reverse order -> Retry-After ranks inverted",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "now >= x.deadline), key=lambda x: x.seq)",
+      "new": "now >= x.deadline), key=lambda x: -x.seq)",
+      "tests": [
+        "tests/test_sched.py::test_simultaneous_rejections_are_told_to_come_back_staggered"
+      ],
+      "expect_red": [
+        "test_simultaneous_rejections_are_told_to_come_back_staggered"
+      ]
+    },
+    {
+      "label": "relay-end-marker-substring-error-word",
+      "why": "sse-eof-before-end-marker-is-a-transport-failure: as above, with a body that is the single word error (substring `\"error\"` matches)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "    tail = b\"\".join(chunks)[-4096:]\n    return SSE.stream_finished(tail) or SSE.stream_errored(tail)\n",
+      "new": "    tail = b\"\".join(chunks[-8:])\n    return b\"[DONE]\" in tail or b'\"error\"' in tail\n",
+      "tests": [
+        "tests/test_relay.py::test_answer_text_mentioning_the_end_marker_is_not_a_finished_stream[error]"
+      ],
+      "expect_red": [
+        "test_answer_text_mentioning_the_end_marker_is_not_a_finished_stream"
+      ]
+    },
+    {
+      "label": "pitfalls-lint-def-by-substring",
+      "why": "the pitfall lint itself: lock tests found by substring (mentions in comments / strings / nested defs count) -> fake locks pass the gate",
+      "file": "devtools/lib/pitfalls.py",
+      "old": "                elif fn not in defs:\n",
+      "new": "                elif fn not in (_read(os.path.join(repo, tfile)) or \"\"):\n",
+      "tests": [
+        "tests/test_pitfalls_index.py::test_lock_refs_are_matched_by_ast_not_by_substring"
+      ],
+      "expect_red": [
+        "test_lock_refs_are_matched_by_ast_not_by_substring"
+      ]
+    },
+    {
+      "label": "pitfalls-lint-prose-lock-counts",
+      "why": "the pitfall lint itself: lock lines without an extractable test ref (like \"Lock: none\") not reported -> prose posing as a lock",
+      "file": "devtools/lib/pitfalls.py",
+      "old": "            if not got:\n                found.append(_finding(\"lock-line-without-ref\"",
+      "new": "            if False:\n                found.append(_finding(\"lock-line-without-ref\"",
+      "tests": [
+        "tests/test_pitfalls_index.py::test_each_leg_fires_on_a_seeded_bad_pitfall_dir"
+      ],
+      "expect_red": [
+        "test_each_leg_fires_on_a_seeded_bad_pitfall_dir"
+      ]
+    },
+    {
+      "label": "fake-engine-hold-by-block-count",
+      "why": "fake-engine-busy-time-is-an-event-not-a-sleep-sum: the fake engine's HOLD reverts to \"run by chunk count\" = busy time depends on N chunks x gap; in the coalesced variant 20 chunks blow the 3s queue cap of the second request",
+      "file": "tests/test_sched.py",
+      "old": "            return i >= 2 and (self.release.is_set() or time.monotonic() - t_hold > HOLD_MAX_S)\n",
+      "new": "            return i >= blocks\n",
+      "tests": [
+        "tests/test_sched.py::test_over_cap_is_429_with_retry_after_reason_and_logged"
+      ],
+      "expect_red": [
+        "test_over_cap_is_429_with_retry_after_reason_and_logged"
+      ]
+    },
+    {
+      "label": "fake-engine-slack-dropped",
+      "why": "fake-engine-busy-time-is-an-event-not-a-sleep-sum: the fake engine no longer oversleeps slack on each sleep -> the coalesced variant equals exact, and accumulated-error cases go red only in dispatched sessions again",
+      "file": "tests/test_sched.py",
+      "old": "        self.sleep(seconds + self.slack)\n",
+      "new": "        self.sleep(seconds)\n",
+      "tests": [
+        "tests/test_sched.py::test_coalesced_variant_oversleeps_every_fake_engine_block"
+      ],
+      "expect_red": [
+        "test_coalesced_variant_oversleeps_every_fake_engine_block"
+      ]
+    },
+    {
+      "label": "fake-engine-coalesced-variant-zeroed",
+      "why": "fake-engine-busy-time-is-an-event-not-a-sleep-sum: the fixture does not pass the variant parameter to the fake engine (the coalesced variant does not actually oversleep) -> both variants identical, and the hold-by-block-count lock loses its teeth",
+      "file": "tests/test_sched.py",
+      "old": "    return SerialEngine(slack=request.param)\n",
+      "new": "    return SerialEngine(slack=0.0)\n",
+      "tests": [
+        "tests/test_sched.py::test_coalesced_variant_oversleeps_every_fake_engine_block"
+      ],
+      "expect_red": [
+        "test_coalesced_variant_oversleeps_every_fake_engine_block"
+      ]
+    },
+    {
+      "label": "client-timeout-cap-ignores-the-budget",
+      "why": "budget-cut-is-not-a-stall: the timeout message only looks at this segment's own limit -> the total budget expiring is reported as \"no new data for 60s mid-stream\" / \"timed out waiting for response headers\"",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return stage_cap_s is None or left_s < stage_cap_s\n",
+      "new": "    return stage_cap_s is None\n",
+      "tests": [
+        "tests/test_client.py::test_budget_cut_of_a_flowing_stream_says_budget_not_idle"
+      ],
+      "expect_red": [
+        "test_budget_cut_of_a_flowing_stream_says_budget_not_idle"
+      ]
+    },
+    {
+      "label": "client-timeout-cap-ignores-the-budget-2",
+      "why": "budget-cut-is-not-a-stall: the timeout message only looks at this segment's own limit -> the total budget expiring is reported as \"no new data for 60s mid-stream\" / \"timed out waiting for response headers\"",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return stage_cap_s is None or left_s < stage_cap_s\n",
+      "new": "    return stage_cap_s is None\n",
+      "tests": [
+        "tests/test_client.py::test_timeout_detail_names_the_cap_that_actually_fired"
+      ],
+      "expect_red": [
+        "test_timeout_detail_names_the_cap_that_actually_fired"
+      ]
+    },
+    {
+      "label": "client-timeout-cap-ignores-the-budget-3",
+      "why": "budget-cut-is-not-a-stall: the timeout message only looks at this segment's own limit -> the total budget expiring is reported as \"no new data for 60s mid-stream\" / \"timed out waiting for response headers\"",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return stage_cap_s is None or left_s < stage_cap_s\n",
+      "new": "    return stage_cap_s is None\n",
+      "tests": [
+        "tests/test_client.py::test_first_byte_timeout_is_bounded_by_the_budget"
+      ],
+      "expect_red": [
+        "test_first_byte_timeout_is_bounded_by_the_budget"
+      ]
+    },
+    {
+      "label": "client-timeout-always-blames-the-budget",
+      "why": "budget-cut-is-not-a-stall: always reports \"total budget used up\" -> a genuinely stuck stream is blamed on the budget",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return stage_cap_s is None or left_s < stage_cap_s\n",
+      "new": "    return True\n",
+      "tests": [
+        "tests/test_client.py::test_a_real_stall_still_reads_as_no_new_data"
+      ],
+      "expect_red": [
+        "test_a_real_stall_still_reads_as_no_new_data"
+      ]
+    },
+    {
+      "label": "client-timeout-always-blames-the-budget-2",
+      "why": "budget-cut-is-not-a-stall: always reports \"total budget used up\" -> a genuinely stuck stream is blamed on the budget",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return stage_cap_s is None or left_s < stage_cap_s\n",
+      "new": "    return True\n",
+      "tests": [
+        "tests/test_client.py::test_timeout_detail_names_the_cap_that_actually_fired"
+      ],
+      "expect_red": [
+        "test_timeout_detail_names_the_cap_that_actually_fired"
+      ]
+    },
+    {
+      "label": "ecosystem-drops-the-session-filter",
+      "why": "pm2-freezes-the-callers-env-into-the-app: the ecosystem's filter_env does not include the Claude session family",
+      "file": "deploy/friday/ecosystem.config.js",
+      "old": "  filter_env: [\"LOCAL_LLM_\", \"QWEN_SERVE_\"].concat(SESSION_FILTER_ENV),\n",
+      "new": "  filter_env: [\"LOCAL_LLM_\", \"QWEN_SERVE_\"],\n",
+      "tests": [
+        "tests/test_deploy_files.py::test_ecosystem_filters_the_claude_session_family_from_every_app"
+      ],
+      "expect_red": [
+        "test_ecosystem_filters_the_claude_session_family_from_every_app"
+      ]
+    },
+    {
+      "label": "node-env-keeps-the-session-family",
+      "why": "pm2-freezes-the-callers-env-into-the-app: env for this repo's pm2 invocations does not strip the session family (self-heal restart / health-check jlist run from a Claude session leak it into pm2)",
+      "file": "src/local_llm/_internal/nodebin.py",
+      "old": "    out = {k: v for k, v in src.items() if k not in NODE_IPC_KEYS and not is_session_key(k)}\n",
+      "new": "    out = {k: v for k, v in src.items() if k not in NODE_IPC_KEYS}\n",
+      "tests": [
+        "tests/test_health.py::test_pm2_is_run_without_the_claude_session_family"
+      ],
+      "expect_red": [
+        "test_pm2_is_run_without_the_claude_session_family"
+      ]
+    },
+    {
+      "label": "session-table-drops-the-dispatch-marker",
+      "why": "pm2-freezes-the-callers-env-into-the-app: the name table misses the harness dispatch marker HARNESS_AUTODEV_DISPATCH; running pm2 in a dispatched session freezes it into resident apps",
+      "file": "src/local_llm/_internal/nodebin.py",
+      "old": "\"HARNESS_CLAUDE_API_KEYSHA\", \"HARNESS_AUTODEV_DISPATCH\")\n",
+      "new": "\"HARNESS_CLAUDE_API_KEYSHA\")\n",
+      "tests": [
+        "tests/test_cli_serve.py::test_serve_pm2_env_unset_sh_names_only_the_session_family"
+      ],
+      "expect_red": [
+        "test_serve_pm2_env_unset_sh_names_only_the_session_family"
+      ]
+    },
+    {
+      "label": "frozen-keys-only-inner-env",
+      "why": "pm2-freezes-the-callers-env-into-the-app: the frozen check only looks at pm2_env.env (clean after a code swap while the top level is still dirty)",
+      "file": "src/local_llm/_internal/nodebin.py",
+      "old": "    names = {str(k) for k, v in pe.items() if not isinstance(v, (Mapping, list))} | {str(k) for k in inner}\n",
+      "new": "    names = {str(k) for k in inner}\n",
+      "tests": [
+        "tests/test_deploy_files.py::test_frozen_session_keys_look_at_both_layers_of_pm2_env"
+      ],
+      "expect_red": [
+        "test_frozen_session_keys_look_at_both_layers_of_pm2_env"
+      ]
+    },
+    {
+      "label": "frozen-keys-only-inner-env-2",
+      "why": "pm2-freezes-the-callers-env-into-the-app: the frozen check only looks at pm2_env.env (clean after a code swap while the top level is still dirty)",
+      "file": "src/local_llm/_internal/nodebin.py",
+      "old": "    names = {str(k) for k, v in pe.items() if not isinstance(v, (Mapping, list))} | {str(k) for k in inner}\n",
+      "new": "    names = {str(k) for k in inner}\n",
+      "tests": [
+        "tests/test_cli_serve.py::test_serve_pm2_env_reports_frozen_session_keys_by_name"
+      ],
+      "expect_red": [
+        "test_serve_pm2_env_reports_frozen_session_keys_by_name"
+      ]
+    },
+    {
+      "label": "sandbox-memory-watchdog-never-kills",
+      "why": "macos-refuses-memory-rlimits: the parent sees the footprint over the limit and does not reap; memory-hungry code runs until the wall clock",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "                    if fp > limits.mem_mb * _MB:\n                        killed = \"memory\"",
+      "new": "                    if fp > limits.mem_mb * _MB and False:\n                        killed = \"memory\"",
+      "tests": [
+        "tests/test_sandbox.py::test_memory_limit_kills_a_running_hog"
+      ],
+      "expect_red": [
+        "test_memory_limit_kills_a_running_hog"
+      ]
+    },
+    {
+      "label": "sandbox-memory-peak-ignored",
+      "why": "macos-refuses-memory-rlimits: no after-the-fact check of the wait4 peak; a spike between two samples that finishes is treated as ok",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    if peak_bytes is not None and peak_bytes > limits.mem_mb * _MB:\n        return KIND_MEMORY",
+      "new": "    if False:\n        return KIND_MEMORY",
+      "tests": [
+        "tests/test_sandbox.py::test_a_spike_that_finishes_between_two_samples_is_still_over_the_limit"
+      ],
+      "expect_red": [
+        "test_a_spike_that_finishes_between_two_samples_is_still_over_the_limit"
+      ]
+    },
+    {
+      "label": "sandbox-profile-drops-root-literal",
+      "why": "seatbelt-profile-for-python-needs-root-and-symlink-metadata: rules do not allow the root directory itself, dyld aborts immediately",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "READ_LITERALS = (\"/\", \"/dev/null\", \"/dev/urandom\", \"/dev/random\")",
+      "new": "READ_LITERALS = (\"/dev/null\", \"/dev/urandom\", \"/dev/random\")",
+      "tests": [
+        "tests/test_sandbox.py::test_last_expression_is_the_result_and_print_goes_to_stdout"
+      ],
+      "expect_red": [
+        "test_last_expression_is_the_result_and_print_goes_to_stdout"
+      ]
+    },
+    {
+      "label": "sandbox-profile-drops-var-link",
+      "why": "seatbelt-profile-for-python-needs-root-and-symlink-metadata: no metadata for /var on the time-zone symlink chain, zoneinfo cannot find any time zone",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "META_LITERALS = (\"/var\", \"/usr/share/zoneinfo\", \"/etc/localtime\", \"/private/etc/localtime\")",
+      "new": "META_LITERALS = (\"/usr/share/zoneinfo\", \"/etc/localtime\", \"/private/etc/localtime\")",
+      "tests": [
+        "tests/test_sandbox.py::test_timezones_and_the_common_stdlib_work_inside_the_sandbox"
+      ],
+      "expect_red": [
+        "test_timezones_and_the_common_stdlib_work_inside_the_sandbox"
+      ]
+    },
+    {
+      "label": "ws-no-safesearch",
+      "why": "searxng-bing-returns-off-topic-junk: the remote form drops safesearch (bing mixes in adult sites)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "'format':'json','safesearch':'%d'}",
+      "new": "'format':'json'}",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ],
+      "expect_red": [
+        "test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ]
+    },
+    {
+      "label": "ws-cited-by-substring",
+      "why": "citation-check-must-match-whole-urls: the end of the URL occurrence is not checked (back to substring matching: a short URL that prefixes a long one = fake citation)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    while j < len(text) and text[j] in _URL_TRAIL:\n        j += 1\n    return j >= len(text) or text[j].isspace() or text[j] in _URL_STOP\n",
+      "new": "    return True\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_cited_matches_whole_urls_not_prefixes"
+      ],
+      "expect_red": [
+        "test_cited_matches_whole_urls_not_prefixes"
+      ]
+    },
+    {
+      "label": "ws-answers-strings-only",
+      "why": "searxng-answers-are-objects-not-strings: answers only accepted as a list of strings (queries with instant answers fail the whole search with search_failed)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        if isinstance(a, dict) and isinstance(a.get(\"answer\"), str):\n",
+      "new": "        if False:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_answers_are_objects_on_the_real_searxng_and_strings_on_old_ones"
+      ],
+      "expect_red": [
+        "test_answers_are_objects_on_the_real_searxng_and_strings_on_old_ones"
+      ]
+    },
+    {
+      "label": "ws-verdict-trusts-the-tool-step",
+      "why": "toolloop-stop-keeps-the-last-tool-step: a tool loop stopped on a tool-call step (timeout) is still judged as an answer",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    if not TL.answered(out):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_budget_running_out_after_a_search_is_not_an_answer"
+      ],
+      "expect_red": [
+        "test_budget_running_out_after_a_search_is_not_an_answer"
+      ]
+    },
+    {
+      "label": "ws-cited-decodes-reserved-escapes",
+      "why": "citation-check-must-match-whole-urls: reserved characters like %2F decoded too (different resources compare equal)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "_PCT_NON_ASCII = re.compile(r\"(?:%[89A-Fa-f][0-9A-Fa-f])+\")",
+      "new": "_PCT_NON_ASCII = re.compile(r\"(?:%[0-9A-Fa-f][0-9A-Fa-f])+\")",
+      "tests": [
+        "tests/test_websearch_agent.py::test_cited_keeps_parentheses_and_reserved_escapes"
+      ],
+      "expect_red": [
+        "test_cited_keeps_parentheses_and_reserved_escapes"
+      ]
+    },
+    {
+      "label": "guard-keeps-at-prefix",
+      "why": "pi-strips-at-prefix-before-resolving-paths: @ not stripped like Pi does, so @/etc/hosts passes as a relative path inside cwd",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if s.startswith(\"@\"):\n        s = s[1:]\n",
+      "new": "",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ],
+      "expect_red": [
+        "test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ]
+    },
+    {
+      "label": "guard-skips-read-variants",
+      "why": "pi-strips-at-prefix-before-resolving-paths: read not re-checked against the existing variant Pi would pick; a curly-quote-named symlink in cwd reads outside",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "        if target is not None and tool == \"read\":\n            target = pi_read_target(target)\n",
+      "new": "",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ],
+      "expect_red": [
+        "test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ]
+    },
+    {
+      "label": "guard-abspath-not-realpath",
+      "why": "pi-strips-at-prefix-before-resolving-paths: judged by abspath; a symlink in cwd pointing outside escapes in one hop",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    rp = os.path.realpath(path)",
+      "new": "    rp = os.path.abspath(path)",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_reads_stay_in_cwd_and_add_dirs_writes_stay_in_cwd"
+      ],
+      "expect_red": [
+        "test_req3_reads_stay_in_cwd_and_add_dirs_writes_stay_in_cwd"
+      ]
+    },
+    {
+      "label": "guard-home-join-drops-home",
+      "why": "pi-strips-at-prefix-before-resolving-paths: ~//<absolute path> with os.path.join drops home, while Pi (node path.join) appends it under home",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "os.path.normpath(home + \"/\" + s[2:])",
+      "new": "os.path.join(home, s[2:])",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ],
+      "expect_red": [
+        "test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ]
+    },
+    {
+      "label": "guard-accepts-file-urls",
+      "why": "pi-strips-at-prefix-before-resolving-paths: parsing file:// ourselves (an incomplete copy of the WHATWG rules) = the fence can be bypassed",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if s.startswith(\"file://\"):\n        return None\n",
+      "new": "    if s.startswith(\"file://\"):\n        return s[7:]\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ],
+      "expect_red": [
+        "test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ]
+    },
+    {
+      "label": "ext-tool-call-fails-open",
+      "why": "pi-extension-handler-errors-fail-open: the extension must block when the guard cannot be reached, ⛔ not allow",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\t\treturn { block: true, reason: \"local_llm guard verdict unavailable; this tool call is not executed: \" + why(e) };",
+      "new": "\t\t\treturn undefined; // mutation: allow when the guard cannot be asked",
+      "tests": [
+        "tests/test_pi_loop.py::test_prompt_env_and_extension_hardening"
+      ],
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening"
+      ]
+    },
+    {
+      "label": "ext-tool-result-fails-open",
+      "why": "pi-extension-handler-errors-fail-open: throwing when the result verdict fails = Pi forwards the original result to the model",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\t\treturn {\n\t\t\t\tcontent: [{ type: \"text\", text: \"[result withheld: local_llm guard verdict unavailable] \" + why(e) }],\n\t\t\t\tdetails: {},\n\t\t\t\tisError: true,\n\t\t\t};",
+      "new": "\t\t\tthrow e;",
+      "tests": [
+        "tests/test_pi_loop.py::test_prompt_env_and_extension_hardening"
+      ],
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening"
+      ]
+    },
+    {
+      "label": "relay-guard-endpoint-without-guard",
+      "why": "pi-extension-handler-errors-fail-open: a relay without a guard must return 404, ⛔ not crash the handler thread",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "if g is None or sub not in (\"/tool_call\", \"/tool_result\"):",
+      "new": "if sub not in (\"/tool_call\", \"/tool_result\"):",
+      "tests": [
+        "tests/test_pi_loop.py::test_guard_endpoints_need_the_token_and_refuse_garbage"
+      ],
+      "expect_red": [
+        "test_guard_endpoints_need_the_token_and_refuse_garbage"
+      ]
+    },
+    {
+      "label": "loop-ignores-guard-misses",
+      "why": "pi-extension-handler-errors-fail-open: Python must be able to see when the extension did not connect (guard_unavailable)",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "    missed = _guard_missed(stats, g)\n",
+      "new": "    missed = 0\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_req5_pi_exit_code_zero_is_not_success"
+      ],
+      "expect_red": [
+        "test_req5_pi_exit_code_zero_is_not_success"
+      ]
+    },
+    {
+      "label": "guard-accepts-lone-surrogates",
+      "why": "pi-strips-at-prefix-before-resolving-paths: lone surrogates in paths encode to different bytes in Python and node; an external link named U+FFFD in cwd bypasses the fence",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_pi_loop.py::test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ],
+      "expect_red": [
+        "test_req3_paths_are_resolved_the_way_pi_resolves_them"
+      ]
+    },
+    {
+      "label": "relay-close-leaves-inflight-upstream",
+      "why": "relay-close-must-cut-inflight-upstream-before-the-summary: wrapping up does not cut the upstream socket of in-flight requests (the proxy still queues them and the engine runs for nothing; not recorded either)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "                s.shutdown(socket.SHUT_RDWR)     # handler threads blocked waiting for an answer / reading the stream wake up right away; the proxy sees the connection drop\n",
+      "new": "                s = s            # mutation: do not cut\n",
+      "tests": [
+        "tests/test_relay.py::test_close_cuts_the_request_still_waiting_upstream_and_books_it"
+      ],
+      "expect_red": [
+        "test_close_cuts_the_request_still_waiting_upstream_and_books_it"
+      ]
+    },
+    {
+      "label": "relay-sends-after-close",
+      "why": "relay-close-must-cut-inflight-upstream-before-the-summary: a request already cut while fetching the key / connecting to the proxy is still sent upstream (cancellation not checked before starting new work)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "            flight[\"sock\"] = sock\n            return not flight[\"aborted\"]\n",
+      "new": "            flight[\"sock\"] = sock\n            return True\n",
+      "tests": [
+        "tests/test_relay.py::test_request_caught_before_it_is_sent_is_not_sent_after_close"
+      ],
+      "expect_red": [
+        "test_request_caught_before_it_is_sent_is_not_sent_after_close"
+      ]
+    },
+    {
+      "label": "relay-books-abort-as-upstream-failure",
+      "why": "relay-close-must-cut-inflight-upstream-before-the-summary: a cut in-flight request recorded as upstream unreachable (502) -> wall-clock expiry reported as model_unavailable",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "                if flight[\"aborted\"]:                # `close` cut this request while it was still waiting for an answer (queued / in prefill)\n",
+      "new": "                if False:\n",
+      "tests": [
+        "tests/test_relay.py::test_close_cuts_the_request_still_waiting_upstream_and_books_it"
+      ],
+      "expect_red": [
+        "test_close_cuts_the_request_still_waiting_upstream_and_books_it"
+      ]
+    },
+    {
+      "label": "session-summary-before-close",
+      "why": "relay-close-must-cut-inflight-upstream-before-the-summary: summary taken before the cut request is recorded (the last entry becomes an earlier 503)",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "        relay.close()                                # cut and book the in-flight request first, then take the summary\n        out[\"relay\"] = relay.summary()\n",
+      "new": "        out[\"relay\"] = relay.summary()\n        relay.close()\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_deadline_with_the_retry_still_in_flight_is_a_deadline_not_model_unavailable"
+      ],
+      "expect_red": [
+        "test_deadline_with_the_retry_still_in_flight_is_a_deadline_not_model_unavailable"
+      ]
+    },
+    {
+      "label": "relay-guard-takes-the-relay-token",
+      "why": "pi-bash-inherits-process-env-so-extension-secrets-go-in-a-file: the guard endpoint accepts the relay token (the one left in Pi's env and inherited by bash)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "                want = relay.guard_token if is_guard else relay.token        # the two tokens are not interchangeable\n",
+      "new": "                want = relay.token\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_guard_endpoints_need_the_token_and_refuse_garbage"
+      ],
+      "expect_red": [
+        "test_guard_endpoints_need_the_token_and_refuse_garbage"
+      ]
+    },
+    {
+      "label": "ext-keeps-guard-env",
+      "why": "pi-bash-inherits-process-env-so-extension-secrets-go-in-a-file: after loading, the extension does not delete the guard env keys from process.env (Pi reads process.env when starting bash)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\tdelete process.env[k];\n",
+      "new": "\tvoid k;\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ],
+      "expect_red": [
+        "test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ]
+    },
+    {
+      "label": "ext-keeps-token-file",
+      "why": "pi-bash-inherits-process-env-so-extension-secrets-go-in-a-file: the extension does not delete the token file after reading it (bash can cat it)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\tunlinkSync(path);\n",
+      "new": "\t\tvoid path;\n",
+      "tests": [
+        "tests/test_pi_loop.py::test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ],
+      "expect_red": [
+        "test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ]
+    },
+    {
+      "label": "client-retry-floor-ignores-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: the backoff threshold only uses the library minimum -> after a preemption with tens of seconds left, another thinking round starts, gets cut by the budget and wastes the engine",
+      "file": "src/local_llm/client/core.py",
+      "old": "            if io.clock() + wait + floor > deadline:\n",
+      "new": "            if io.clock() + wait + MIN_ATTEMPT_S > deadline:\n",
+      "tests": [
+        "tests/test_client.py::test_preempted_retry_is_not_started_without_min_attempt_s_left"
+      ],
+      "expect_red": [
+        "test_preempted_retry_is_not_started_without_min_attempt_s_left"
+      ]
+    },
+    {
+      "label": "client-retry-floor-ignores-min-attempt-s-on-503",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: same as above, on the queue-timeout 503 + Retry-After path",
+      "file": "src/local_llm/client/core.py",
+      "old": "            if io.clock() + wait + floor > deadline:\n",
+      "new": "            if io.clock() + wait + MIN_ATTEMPT_S > deadline:\n",
+      "tests": [
+        "tests/test_client.py::test_retry_after_plus_min_attempt_s_beyond_the_budget_hands_back"
+      ],
+      "expect_red": [
+        "test_retry_after_plus_min_attempt_s_beyond_the_budget_hands_back"
+      ]
+    },
+    {
+      "label": "client-correction-floor-ignores-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: the correction-round threshold only uses the library minimum -> a correction starts without time for a round and is cut by the budget",
+      "file": "src/local_llm/client/core.py",
+      "old": "                    elif left < floor:\n",
+      "new": "                    elif left < MIN_ATTEMPT_S:\n",
+      "tests": [
+        "tests/test_client.py::test_run_skips_the_correction_without_min_attempt_s_left"
+      ],
+      "expect_red": [
+        "test_run_skips_the_correction_without_min_attempt_s_left"
+      ]
+    },
+    {
+      "label": "client-corrects-an-empty-cut-answer",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: an empty first answer (thinking used up the cap) still gets corrected -> the second round is bound to be cut again, wasting a whole engine round",
+      "file": "src/local_llm/client/core.py",
+      "old": "                    if empty_cut(first):\n",
+      "new": "                    if False:\n",
+      "tests": [
+        "tests/test_client.py::test_run_does_not_correct_an_empty_answer_cut_at_the_output_cap"
+      ],
+      "expect_red": [
+        "test_run_does_not_correct_an_empty_answer_cut_at_the_output_cap"
+      ]
+    },
+    {
+      "label": "client-skips-correcting-any-empty-answer",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: finish_reason ignored, so a normally finished empty answer is no longer corrected",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return bool(r.ok and r.finish_reason == \"length\" and not (r.text or \"\").strip() and not r.tool_calls)\n",
+      "new": "    return bool(r.ok and not (r.text or \"\").strip() and not r.tool_calls)\n",
+      "tests": [
+        "tests/test_client.py::test_run_still_corrects_an_empty_answer_that_was_not_cut"
+      ],
+      "expect_red": [
+        "test_run_still_corrects_an_empty_answer_that_was_not_cut"
+      ]
+    },
+    {
+      "label": "client-empty-cut-says-write-shorter",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: the problem list for an empty answer still says \"write shorter\" (nothing was written at all)",
+      "file": "src/local_llm/client/core.py",
+      "old": "    if empty_cut(r):\n        return [",
+      "new": "    if False:\n        return [",
+      "tests": [
+        "tests/test_client.py::test_run_does_not_correct_an_empty_answer_cut_at_the_output_cap"
+      ],
+      "expect_red": [
+        "test_run_does_not_correct_an_empty_answer_cut_at_the_output_cap"
+      ]
+    },
+    {
+      "label": "client-min-attempt-s-under-the-library-floor",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: callers can push the threshold below the library minimum (starting rounds that can never finish)",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return max(MIN_ATTEMPT_S, float(min_attempt_s))\n",
+      "new": "    return float(min_attempt_s)\n",
+      "tests": [
+        "tests/test_client.py::test_attempt_floor_keeps_the_library_floor"
+      ],
+      "expect_red": [
+        "test_attempt_floor_keeps_the_library_floor"
+      ]
+    },
+    {
+      "label": "client-min-attempt-s-accepts-nan",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: NaN / infinity accepted (NaN makes every comparison False => the threshold is meaningless)",
+      "file": "src/local_llm/client/core.py",
+      "old": "            or not math.isfinite(min_attempt_s) or min_attempt_s <= 0):\n",
+      "new": "            or min_attempt_s <= 0):\n",
+      "tests": [
+        "tests/test_client.py::test_min_attempt_s_must_be_a_positive_finite_number"
+      ],
+      "expect_red": [
+        "test_min_attempt_s_must_be_a_positive_finite_number"
+      ]
+    },
+    {
+      "label": "client-retry-wakeup-ignores-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: the wake-after-backoff threshold only uses the library minimum -> oversleeping leaves less than a round and it starts anyway",
+      "file": "src/local_llm/client/core.py",
+      "old": "            need = floor                                     # retry after backoff: if oversleeping left too little, do not start either\n",
+      "new": "            need = MIN_ATTEMPT_S\n",
+      "tests": [
+        "tests/test_client.py::test_a_backoff_that_overslept_does_not_start_an_attempt_under_min_attempt_s"
+      ],
+      "expect_red": [
+        "test_a_backoff_that_overslept_does_not_start_an_attempt_under_min_attempt_s"
+      ]
+    },
+    {
+      "label": "client-rekey-held-to-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: the 401 key-swap attempt also gated by min_attempt_s -> reports auth without ever trying the new key (review round 1)",
+      "file": "src/local_llm/client/core.py",
+      "old": "                need = MIN_ATTEMPT_S                         # the key-refetch attempt: engine has computed nothing, only the library floor\n",
+      "new": "                need = floor\n",
+      "tests": [
+        "tests/test_client.py::test_401_rekey_attempt_is_not_held_to_min_attempt_s"
+      ],
+      "expect_red": [
+        "test_401_rekey_attempt_is_not_held_to_min_attempt_s"
+      ]
+    },
+    {
+      "label": "client-empty-cut-ignores-whitespace",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: only the empty string counts, not whitespace-only answers -> a first round that only wrote a newline still gets corrected",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return bool(r.ok and r.finish_reason == \"length\" and not (r.text or \"\").strip() and not r.tool_calls)\n",
+      "new": "    return bool(r.ok and r.finish_reason == \"length\" and not (r.text or \"\") and not r.tool_calls)\n",
+      "tests": [
+        "tests/test_client.py::test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ],
+      "expect_red": [
+        "test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ]
+    },
+    {
+      "label": "client-empty-cut-ignores-tool-calls",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: tool calls ignored -> a round with empty text that wrote tool calls up to the cap counts as an empty answer",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return bool(r.ok and r.finish_reason == \"length\" and not (r.text or \"\").strip() and not r.tool_calls)\n",
+      "new": "    return bool(r.ok and r.finish_reason == \"length\" and not (r.text or \"\").strip())\n",
+      "tests": [
+        "tests/test_client.py::test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ],
+      "expect_red": [
+        "test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ]
+    },
+    {
+      "label": "client-empty-cut-always-blames-thinking",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: claims thinking used up the cap even without a thinking section (wrong reason)",
+      "file": "src/local_llm/client/core.py",
+      "old": "    why = \" (thinking used up the cap)\" if (r.reasoning or \"\").strip() else \"\"\n",
+      "new": "    why = \" (thinking used up the cap)\"\n",
+      "tests": [
+        "tests/test_client.py::test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ],
+      "expect_red": [
+        "test_empty_cut_is_only_a_blank_answer_cut_at_the_cap"
+      ]
+    },
+    {
+      "label": "client-rekey-after-backoff-held-to-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: 401 key swap only after a backoff, and that attempt is still gated by min_attempt_s -> reports auth (review round 2)",
+      "file": "src/local_llm/client/core.py",
+      "old": "                need = MIN_ATTEMPT_S                         # the key-refetch attempt: engine has computed nothing, only the library floor\n",
+      "new": "                need = floor\n",
+      "tests": [
+        "tests/test_client.py::test_401_after_a_backoff_still_sends_the_new_key"
+      ],
+      "expect_red": [
+        "test_401_after_a_backoff_still_sends_the_new_key"
+      ]
+    },
+    {
+      "label": "client-run-retry-ignores-min-attempt-s",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: run does not pass min_attempt_s to its _call (only chat does), and real callers use run",
+      "file": "src/local_llm/client/core.py",
+      "old": "                      tool_choice=tool_choice, response_format=response_format, extra=extra, floor=floor)\n",
+      "new": "                      tool_choice=tool_choice, response_format=response_format, extra=extra, floor=MIN_ATTEMPT_S)\n",
+      "tests": [
+        "tests/test_client.py::test_run_retry_is_held_to_min_attempt_s_too"
+      ],
+      "expect_red": [
+        "test_run_retry_is_held_to_min_attempt_s_too"
+      ]
+    },
+    {
+      "label": "client-wakeup-gate-drops-retry-after",
+      "why": "retry-without-a-rounds-time-left-wastes-the-engine: when the wake-after-backoff threshold blocks, retry_after_s is None (failures without Retry-After)",
+      "file": "src/local_llm/client/core.py",
+      "old": "            last = (fail, ra if ra is not None else wait, reason, detail)   # when the wake-up gate stops it, still report how long to wait\n",
+      "new": "",
+      "tests": [
+        "tests/test_client.py::test_a_backoff_that_overslept_does_not_start_an_attempt_under_min_attempt_s"
+      ],
+      "expect_red": [
+        "test_a_backoff_that_overslept_does_not_start_an_attempt_under_min_attempt_s"
+      ]
+    },
+    {
+      "label": "client-empty-cut-keeps-the-text",
+      "why": "empty-answer-cut-at-the-cap-is-not-corrected: an uncorrected empty answer does not clear text -> whitespace-only invalid text flows out with the result",
+      "file": "src/local_llm/client/core.py",
+      "old": "                            first, ok=False, failure=FAIL_INVALID_OUTPUT, problems=probs, text=\"\",\n",
+      "new": "                            first, ok=False, failure=FAIL_INVALID_OUTPUT, problems=probs,\n",
+      "tests": [
+        "tests/test_client.py::test_run_blanks_a_whitespace_only_cut_answer"
+      ],
+      "expect_red": [
+        "test_run_blanks_a_whitespace_only_cut_answer"
+      ]
+    },
+    {
+      "label": "client-no-room-correction-keeps-the-text",
+      "why": "run-blanks-the-text-on-invalid-output: when the budget cannot cover a correction round, the invalid first-round text is left in Result.text",
+      "file": "src/local_llm/client/core.py",
+      "old": "                        final = dataclasses.replace(first, ok=False, failure=FAIL_INVALID_OUTPUT, problems=probs, text=\"\",\n",
+      "new": "                        final = dataclasses.replace(first, ok=False, failure=FAIL_INVALID_OUTPUT, problems=probs,\n",
+      "tests": [
+        "tests/test_client.py::test_run_skips_the_correction_without_min_attempt_s_left"
+      ],
+      "expect_red": [
+        "test_run_skips_the_correction_without_min_attempt_s_left"
+      ]
+    },
+    {
+      "label": "proxy-skips-thinking-wire",
+      "why": "strata-ignores-top-level-enable-thinking: the proxy does not translate per the model profile's wire format; Strata receives a top-level enable_thinking (which it ignores) -> every thinking-off request thinks at low",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "                    if settings.wire is not None and C.route_of(self.path) in C.THINKING_WIRE_PATHS:\n",
+      "new": "                    if False and settings.wire is not None and C.route_of(self.path) in C.THINKING_WIRE_PATHS:\n",
+      "tests": [
+        "tests/test_proxy.py::test_proxy_translates_thinking_for_an_engine_that_reads_another_field"
+      ],
+      "expect_red": [
+        "test_proxy_translates_thinking_for_an_engine_that_reads_another_field"
+      ]
+    },
+    {
+      "label": "wire-default-is-on",
+      "why": "strata-ignores-top-level-enable-thinking: when neither is given it translates to on (server semantics: no thinking by default)",
+      "file": "src/local_llm/models/__init__.py",
+      "old": "    off = switch is False or (switch is None and effort in (None, \"\"))\n",
+      "new": "    off = switch is False\n",
+      "tests": [
+        "tests/test_models.py::test_engine_body_translates_the_callers_thinking_fields"
+      ],
+      "expect_red": [
+        "test_engine_body_translates_the_callers_thinking_fields"
+      ]
+    },
+    {
+      "label": "run-config-default-effort-missing",
+      "why": "strata-ignores-top-level-enable-thinking: run config does not write the default effort none; on paths the proxy does not translate (Anthropic shape) requests without an effort think at low",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": ",\n            \"reasoning_effort\": model.wire.off if model.wire is not None else \"none\"}\n",
+      "new": "}  # mutation: run config omits the default effort\n",
+      "tests": [
+        "tests/test_engines.py::test_strata_run_config_exactly"
+      ],
+      "expect_red": [
+        "test_strata_run_config_exactly"
+      ]
+    },
+    {
+      "label": "update-ignores-engine-ready",
+      "why": "engine-restart-is-a-human-step (the Strata auto-update exception): an engine still cold-loading counts as idle, and the cron tick stops it",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "                and env.engine_ready()):\n",
+      "new": "                and True):\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_engine_still_loading_is_not_idle"
+      ],
+      "expect_red": [
+        "test_an_engine_still_loading_is_not_idle"
+      ]
+    },
+    {
+      "label": "engine-skips-read-probe",
+      "why": "pm2-children-block-on-an-external-volume-until-tcc-allows: no time-boxed trial read before serve engine starts; when TCC blocks the external volume the engine just hangs silently",
+      "file": "src/local_llm/cli.py",
+      "old": "        if not done.wait(timeout_s):\n            out.append(p)\n",
+      "new": "        if False:\n            out.append(p)\n",
+      "tests": [
+        "tests/test_cli_serve.py::test_blocked_paths_reports_a_file_whose_open_hangs"
+      ],
+      "expect_red": [
+        "test_blocked_paths_reports_a_file_whose_open_hangs"
+      ]
+    },
+    {
+      "label": "hungry-waiter-never-preempts",
+      "why": "starved-waiter-must-be-able-to-preempt: a starved request only waits for a free slot (the old continue) -> while someone else's long stream holds it, it times out at the queue cap and never catches up",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "                and (can_preempt(w.priority, r.priority) or (hungry and can_preempt_hungry(r)))]\n",
+      "new": "                and not hungry and can_preempt(w.priority, r.priority)]\n",
+      "tests": [
+        "tests/test_sched.py::test_a_starved_waiter_preempts_a_running_lower_or_higher_non_interactive_stream_by_hand"
+      ],
+      "expect_red": [
+        "test_a_starved_waiter_preempts_a_running_lower_or_higher_non_interactive_stream_by_hand"
+      ]
+    },
+    {
+      "label": "running-pair-counts-as-starved",
+      "why": "starved-waiter-must-be-able-to-preempt: the pair currently holding the slot also counts as starved -> the long stream becomes a non-preemptible \"catching up\" one",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "    if episode is None or serving:\n",
+      "new": "    if episode is None or (serving and False):\n",
+      "tests": [
+        "tests/test_sched.py::test_starved_batch_gets_the_slot_while_a_long_background_stream_never_lets_go"
+      ],
+      "expect_red": [
+        "test_starved_batch_gets_the_slot_while_a_long_background_stream_never_lets_go"
+      ]
+    },
+    {
+      "label": "no-rekick-while-queued",
+      "why": "starved-waiter-must-be-able-to-preempt: becoming starved while queued does not trigger a reschedule -> times out at the queue cap",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "                if (not t.outcome and not t._kicked and priority != C.PRIORITY_INTERACTIVE and self.clock() < t.deadline\n",
+      "new": "                if (False and not t.outcome and not t._kicked and priority != C.PRIORITY_INTERACTIVE\n",
+      "tests": [
+        "tests/test_sched.py::test_a_queued_request_that_turns_starved_while_waiting_takes_the_slot_at_once"
+      ],
+      "expect_red": [
+        "test_a_queued_request_that_turns_starved_while_waiting_takes_the_slot_at_once"
+      ]
+    },
+    {
+      "label": "retry-after-ignores-starvation-moment",
+      "why": "starved-waiter-must-be-able-to-preempt: Retry-After on rejection not aligned to the moment the threshold is reached -> one extra round trip waiting outside",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            ra = come_back_by(ra, self._demand.get((caller, priority)), now, self.starvation_s)\n",
+      "new": "            ra = int(ra)\n",
+      "tests": [
+        "tests/test_sched.py::test_rejected_batch_is_told_to_come_back_when_it_turns_starved"
+      ],
+      "expect_red": [
+        "test_rejected_batch_is_told_to_come_back_when_it_turns_starved"
+      ]
+    },
+    {
+      "label": "proxy-drops-sched-events",
+      "why": "starved-waiter-must-be-able-to-preempt: the proxy does not wire scheduler events -> starvation / preemption cannot be reconstructed afterwards",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "            self.sched.on_event = self.sched_log.emit\n",
+      "new": "            self.sched.on_event = None\n",
+      "tests": [
+        "tests/test_sched.py::test_starved_batch_cuts_a_long_background_stream_through_the_proxy_and_the_log_tells_the_story"
+      ],
+      "expect_red": [
+        "test_starved_batch_cuts_a_long_background_stream_through_the_proxy_and_the_log_tells_the_story"
+      ]
+    },
+    {
+      "label": "freed-slot-recomputes-hunger",
+      "why": "starved-waiter-must-be-able-to-preempt: a freed slot is re-picked after recomputing starvation -> a queued sibling of the preempted pair \"becomes starved\" and jumps ahead; the request it was preempted for times out and a stream was killed for nothing",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            if len(self._running) < self.slots and any(x is w for x in self._waiting):\n",
+      "new": "            if False and len(self._running) < self.slots and any(x is w for x in self._waiting):\n",
+      "tests": [
+        "tests/test_sched.py::test_the_slot_freed_by_a_preemption_goes_to_the_one_it_was_freed_for"
+      ],
+      "expect_red": [
+        "test_the_slot_freed_by_a_preemption_goes_to_the_one_it_was_freed_for"
+      ]
+    },
+    {
+      "label": "by-hunger-ignores-rank",
+      "why": "starved-waiter-must-be-able-to-preempt: preemptions allowed by tier anyway are also recorded as starvation -> an unearned debt protection",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            by_hunger = _tier(w, hungry) < 0 and not can_preempt(w.priority, v.priority)\n",
+      "new": "            by_hunger = _tier(w, hungry) < 0\n",
+      "tests": [
+        "tests/test_sched.py::test_a_hungry_waiter_that_could_preempt_by_rank_anyway_leaves_no_debt"
+      ],
+      "expect_red": [
+        "test_a_hungry_waiter_that_could_preempt_by_rank_anyway_leaves_no_debt"
+      ]
+    },
+    {
+      "label": "rekick-past-deadline",
+      "why": "starved-waiter-must-be-able-to-preempt: when the deadline and the starvation threshold coincide, rescheduling wins -> a request that should get 503 also kills a running stream",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "                if (not t.outcome and not t._kicked and priority != C.PRIORITY_INTERACTIVE and self.clock() < t.deadline\n",
+      "new": "                if (not t.outcome and not t._kicked and priority != C.PRIORITY_INTERACTIVE and True\n",
+      "tests": [
+        "tests/test_sched.py::test_a_waiter_past_its_deadline_does_not_preempt_on_the_way_out"
+      ],
+      "expect_red": [
+        "test_a_waiter_past_its_deadline_does_not_preempt_on_the_way_out"
+      ]
+    },
+    {
+      "label": "come-back-by-while-serving",
+      "why": "starved-waiter-must-be-able-to-preempt: Retry-After shortened although one of the pair is running -> a wasted round trip",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "        if priority != C.PRIORITY_INTERACTIVE and not any((x.caller, x.priority) == (caller, priority) for x in self._running):\n",
+      "new": "        if priority != C.PRIORITY_INTERACTIVE and (True or caller):\n",
+      "tests": [
+        "tests/test_sched.py::test_retry_after_is_not_shortened_while_the_pair_has_a_request_running"
+      ],
+      "expect_red": [
+        "test_retry_after_is_not_shortened_while_the_pair_has_a_request_running"
+      ]
+    },
+    {
+      "label": "sched-log-writer-never-restarted",
+      "why": "starved-waiter-must-be-able-to-preempt: a dead disk-writer thread is not restarted -> events silently pile up in memory",
+      "file": "src/local_llm/serve/usage.py",
+      "old": "            if self._thread is None or not self._thread.is_alive():\n",
+      "new": "            if self._thread is None:\n",
+      "tests": [
+        "tests/test_usage.py::test_sched_log_writer_comes_back_after_it_died"
+      ],
+      "expect_red": [
+        "test_sched_log_writer_comes_back_after_it_died"
+      ]
+    },
+    {
+      "label": "sched-read-swallows-unreadable",
+      "why": "starved-waiter-must-be-able-to-preempt: an unreadable log treated as \"no events that day\"",
+      "file": "src/local_llm/serve/usage.py",
+      "old": "        except FileNotFoundError:\n            fh = None\n",
+      "new": "        except OSError:\n            fh = None\n",
+      "tests": [
+        "tests/test_usage.py::test_read_sched_refuses_to_call_an_unreadable_day_empty"
+      ],
+      "expect_red": [
+        "test_read_sched_refuses_to_call_an_unreadable_day_empty"
+      ]
+    },
+    {
+      "label": "sched-log-writer-dies-on-broken-stderr",
+      "why": "starved-waiter-must-be-able-to-preempt: the disk-writer's except block also raises when shouting to a broken stderr -> the thread dies",
+      "file": "src/local_llm/serve/usage.py",
+      "old": "                except Exception:  # noqa: BLE001 -- stderr itself is broken (broken pipe): can't even warn, but must not take the thread down\n                    pass\n",
+      "new": "                except ZeroDivisionError:\n                    pass\n",
+      "tests": [
+        "tests/test_usage.py::test_sched_log_writer_survives_a_broken_stderr"
+      ],
+      "expect_red": [
+        "test_sched_log_writer_survives_a_broken_stderr"
+      ]
+    },
+    {
+      "label": "no-shield-after-hunger-preempt",
+      "why": "starved-waiter-must-be-able-to-preempt: the pair preempted for starvation records no debt -> a long request can be starvation-preempted repeatedly and never finish",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "        t.shielded = key in self._owed\n",
+      "new": "        t.shielded = False\n",
+      "tests": [
+        "tests/test_sched.py::test_a_long_request_redone_after_a_hunger_preemption_is_not_preempted_again"
+      ],
+      "expect_red": [
+        "test_a_long_request_redone_after_a_hunger_preemption_is_not_preempted_again"
+      ]
+    },
+    {
+      "label": "debt-used-up-by-next-admission",
+      "why": "starved-waiter-must-be-able-to-preempt: debt recorded against \"the next one\" -> a short request of the same pair uses it up and the long one is preempted in every starvation window",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "        t.shielded = key in self._owed\n",
+      "new": "        t.shielded = self._owed.pop(key, None) is not None\n",
+      "tests": [
+        "tests/test_sched.py::test_the_debt_outlives_a_late_redo_and_short_siblings_until_a_protected_run_pays_it_back"
+      ],
+      "expect_red": [
+        "test_the_debt_outlives_a_late_redo_and_short_siblings_until_a_protected_run_pays_it_back"
+      ]
+    },
+    {
+      "label": "debt-cleared-by-any-done",
+      "why": "starved-waiter-must-be-able-to-preempt: debt cleared when any protected request finishes (regardless of whether it was repaid) -> the short sibling clears it and the rerun long stream is unprotected",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "                if t.shielded and key in self._owed and held >= max(self._owed[key][0], self.starvation_s):\n",
+      "new": "                if t.shielded and key in self._owed:\n",
+      "tests": [
+        "tests/test_sched.py::test_the_debt_outlives_a_late_redo_and_short_siblings_until_a_protected_run_pays_it_back"
+      ],
+      "expect_red": [
+        "test_the_debt_outlives_a_late_redo_and_short_siblings_until_a_protected_run_pays_it_back"
+      ]
+    },
+    {
+      "label": "preempt-erases-pair-clock",
+      "why": "starved-waiter-must-be-able-to-preempt: preemption does not refresh the pair's last arrival -> once the long-running one is preempted, the demand is treated as \"long gone\" and the retry starts from zero",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            self._demand[key] = (ep[0], now) if ep is not None else (now, now)\n",
+      "new": "            ep = ep\n",
+      "tests": [
+        "tests/test_sched.py::test_preempting_a_long_runner_keeps_its_pairs_clock"
+      ],
+      "expect_red": [
+        "test_preempting_a_long_runner_keeps_its_pairs_clock"
+      ]
+    },
+    {
+      "label": "hungry-pair-jumps-many",
+      "why": "starved-waiter-must-be-able-to-preempt: the same starved pair preempts across tiers once for every request it queues",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            if not can_preempt(w.priority, v.priority):\n                jumped.add((w.caller, w.priority))\n",
+      "new": "            if False:\n                jumped.add((w.caller, w.priority))\n",
+      "tests": [
+        "tests/test_sched.py::test_one_hungry_pair_jumps_the_rank_for_one_slot_and_the_handoff_follows_round_robin_by_hand"
+      ],
+      "expect_red": [
+        "test_one_hungry_pair_jumps_the_rank_for_one_slot_and_the_handoff_follows_round_robin_by_hand"
+      ]
+    },
+    {
+      "label": "handoff-by-seq",
+      "why": "starved-waiter-must-be-able-to-preempt: freed slots handed out by ticket number, not by admission order (round robin)",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "        nxt = pick_next(rest, last_admit or {}, starved)\n",
+      "new": "        nxt = min(rest, key=lambda t: (_tier(t, starved), t.seq))\n",
+      "tests": [
+        "tests/test_sched.py::test_one_hungry_pair_jumps_the_rank_for_one_slot_and_the_handoff_follows_round_robin_by_hand"
+      ],
+      "expect_red": [
+        "test_one_hungry_pair_jumps_the_rank_for_one_slot_and_the_handoff_follows_round_robin_by_hand"
+      ]
+    },
+    {
+      "label": "emit-shout-escapes",
+      "why": "starved-waiter-must-be-able-to-preempt: recording the event fails and so does shouting -> the exception escapes mid-admission and the slot is lost",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "            except Exception:  # noqa: BLE001 -- stderr is broken too: ⛔ don't let the exception escape mid-admission (ticket in running but nobody releases it = the slot is lost)\n",
+      "new": "            except ZeroDivisionError:\n",
+      "tests": [
+        "tests/test_sched.py::test_a_broken_event_sink_never_breaks_scheduling"
+      ],
+      "expect_red": [
+        "test_a_broken_event_sink_never_breaks_scheduling"
+      ]
+    },
+    {
+      "label": "debt-cleared-by-a-short-run",
+      "why": "starved-waiter-must-be-able-to-preempt: debt cleared by comparing only wasted time -> when a long stream is preempted a few seconds in, any short request of the same pair clears the debt",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "                if t.shielded and key in self._owed and held >= max(self._owed[key][0], self.starvation_s):\n",
+      "new": "                if t.shielded and key in self._owed and held >= self._owed[key][0]:\n",
+      "tests": [
+        "tests/test_sched.py::test_a_long_request_preempted_seconds_in_is_not_paid_back_by_short_siblings"
+      ],
+      "expect_red": [
+        "test_a_long_request_preempted_seconds_in_is_not_paid_back_by_short_siblings"
+      ]
+    },
+    {
+      "label": "strata-control-terminal-only",
+      "why": "strata-control-lives-behind-the-components-pointer: Control version only read from terminal/current (under the layout new since Strata 0.1.72 it always reads back the originally installed version -> judged \"not switched\", the engine is stopped every tick for nothing; the engine also keeps running the old server.py)",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    try:\n        ptr = json.loads(io.read_text(control_pointer_path(root)) or \"\")\n",
+      "new": "    return terminal\n    try:\n        ptr = json.loads(io.read_text(control_pointer_path(root)) or \"\")\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_new_layout_already_current_does_not_stop_the_engine",
+        "tests/test_engines.py::test_strata_control_follows_the_components_pointer"
+      ],
+      "expect_red": [
+        "test_new_layout_already_current_does_not_stop_the_engine"
+      ]
+    },
+    {
+      "label": "strata-control-pointer-not-version-checked",
+      "why": "strata-control-lives-behind-the-components-pointer: follow the pointer whenever present: hands over even when not newer than terminal / the directory is incomplete (a Control that Strata itself would not use)",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    if version_key(ver) <= version_key(have):\n        return terminal\n",
+      "new": "    if False:\n        return terminal\n",
+      "tests": [
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_strata_control_hands_over_exactly_when_strata_would"
+      ]
+    },
+    {
+      "label": "strata-rollback-symlink-only",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback ignores old versions kept under components/control/ (only looks in terminal/<old>) -> cannot roll back in the new layout: a good rollback reported as failed, Control stuck on the broken version",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if SI.control_whole(env, in_components):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_new_layout_update_is_seen_and_rollback_points_the_pointer_back"
+      ],
+      "expect_red": [
+        "test_new_layout_update_is_seen_and_rollback_points_the_pointer_back"
+      ]
+    },
+    {
+      "label": "strata-rollback-keeps-the-pointer",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback after the first upgrade into the new layout: the symlink already points at the old version, and without moving the pointer it still reads back the new one",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if cur.layout == \"components\" or cur.problem or cur.stuck:\n",
+      "new": "        if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_first_update_into_the_new_layout_rolls_back_to_the_terminal"
+      ],
+      "expect_red": [
+        "test_first_update_into_the_new_layout_rolls_back_to_the_terminal"
+      ]
+    },
+    {
+      "label": "strata-rollback-no-readback",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback without read-back confirmation: action rc 0 but not back on the old version, still reported \"rolled back\"",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if not errs and now.version != want:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_rollback_that_does_not_read_back_is_loud"
+      ],
+      "expect_red": [
+        "test_a_rollback_that_does_not_read_back_is_loud"
+      ]
+    },
+    {
+      "label": "strata-rollback-always-moves-the-pointer",
+      "why": "strata-control-lives-behind-the-components-pointer: old-layout rollback also tries to move the pointer (no pointer -> mv fails -> a good rollback reported as failed)",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if cur.layout == \"components\" or cur.problem or cur.stuck:\n",
+      "new": "        if True:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_old_layout_rollback_relinks_the_terminal_and_leaves_no_pointer_behind"
+      ],
+      "expect_red": [
+        "test_old_layout_rollback_relinks_the_terminal_and_leaves_no_pointer_behind"
+      ]
+    },
+    {
+      "label": "strata-unusable-control-still-stops-the-engine",
+      "why": "strata-control-lives-behind-the-components-pointer: pointer at an unusable Control still judged auto: stops the engine for a strata update that changes nothing",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    steps = _mark_unusable_control(env, steps, out, st, say, status)\n",
+      "new": "",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_unusable_control_behind_the_pointer_does_not_stop_the_engine"
+      ],
+      "expect_red": [
+        "test_an_unusable_control_behind_the_pointer_does_not_stop_the_engine"
+      ]
+    },
+    {
+      "label": "strata-control-loose-version-compare",
+      "why": "strata-control-lives-behind-the-components-pointer: handover compares versions with loose tuples (no padding to 4 parts, prereleases ignored) -> disagrees with Strata, and the engine starts on a Control that Strata does not use",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    if version_key(ver) <= version_key(have):\n",
+      "new": "    if parse_version(ver) <= parse_version(have):\n",
+      "tests": [
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_strata_control_hands_over_exactly_when_strata_would"
+      ]
+    },
+    {
+      "label": "strata-gate-dropped",
+      "why": "strata-update-check-is-the-only-offer: ignores Strata's updater and judges auto by version numbers itself: even when Strata says no install (current / not-in-feed) it stops the engine for a strata update that changes nothing",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    steps = strata_gate(steps, status)\n",
+      "new": "",
+      "tests": [
+        "tests/test_strataupdate.py::test_when_strata_reads_the_installed_version_differently_strata_wins"
+      ],
+      "expect_red": [
+        "test_when_strata_reads_the_installed_version_differently_strata_wins"
+      ]
+    },
+    {
+      "label": "strata-gate-ignores-status",
+      "why": "strata-update-check-is-the-only-offer: strata_gate ignores status: steps Strata did not report as available still go auto / ask",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    return [dataclasses.replace(s, action=\"not_offered\") if s.action in (\"auto\", \"ask\") and status.get(s.part) != STRATA_WILL_INSTALL\n",
+      "new": "    return [dataclasses.replace(s, action=\"not_offered\") if s.action in (\"auto\", \"ask\") and False\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_strata_gate_only_lets_through_what_strata_will_install",
+        "tests/test_strataupdate.py::test_when_strata_reads_the_installed_version_differently_strata_wins"
+      ],
+      "expect_red": [
+        "test_strata_gate_only_lets_through_what_strata_will_install"
+      ]
+    },
+    {
+      "label": "strata-offers-feed-version-not-platform",
+      "why": "strata-update-check-is-the-only-offer: Control's offered version ignores whether Strata has a package for this host (not-in-feed filled in with the installed / feed version) -> judged as a new version",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    offers = {\"control\": ctl.get(\"offered\") or None,",
+      "new": "    offers = {\"control\": ctl.get(\"offered\") or \"0.1.74.4\",",
+      "tests": [
+        "tests/test_strataupdate.py::test_strata_offers_read_what_the_strata_updater_says"
+      ],
+      "expect_red": [
+        "test_strata_offers_read_what_the_strata_updater_says"
+      ]
+    },
+    {
+      "label": "strata-check-rc-ignored",
+      "why": "strata-update-check-is-the-only-offer: strata update --check with non-zero rc still parses stdout: undecidable treated as decidable",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if rc != 0:\n        raise CheckUnreadable(",
+      "new": "    if False:\n        raise CheckUnreadable(",
+      "tests": [
+        "tests/test_strataupdate.py::test_parse_check_refuses_what_it_cannot_read"
+      ],
+      "expect_red": [
+        "test_parse_check_refuses_what_it_cannot_read"
+      ]
+    },
+    {
+      "label": "strata-check-unreadable-is-silent",
+      "why": "strata-update-check-is-the-only-offer: no direct message after several ticks without reaching Strata's updater: when a Strata upgrade changes its output shape, auto-update silently stalls for good",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if n >= CHECK_ERROR_LIMIT and not st.get(\"check_errors_told\"):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_unreadable_strata_check_skips_the_beat_and_speaks_up_once"
+      ],
+      "expect_red": [
+        "test_an_unreadable_strata_check_skips_the_beat_and_speaks_up_once"
+      ]
+    },
+    {
+      "label": "strata-control-unreadable-version-no-problem",
+      "why": "strata-control-lives-behind-the-components-pointer: no problem recorded when the pointer version's number cannot be read (treated as fine, falls back to terminal) -> judged auto by terminal while Strata says current -> the step only ends not_offered and the owner never learns Control is broken",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "        return dataclasses.replace(terminal, problem=\"cannot read the version of the pointer's Control (%r)\" % (ver,), claimed=ver) if ver else terminal\n",
+      "new": "        return terminal  # mutation: strata-control-unreadable-version-no-problem\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone"
+      ]
+    },
+    {
+      "label": "strata-control-escape-no-problem",
+      "why": "strata-control-lives-behind-the-components-pointer: no problem recorded when the pointer's directory name escapes the control directory -> as above, the owner never learns",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "        return dataclasses.replace(terminal, problem=\"pointer folder %r is not inside the control directory\" % (name,), claimed=_claim(ptr))\n",
+      "new": "        return terminal  # mutation: strata-control-escape-no-problem\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone"
+      ]
+    },
+    {
+      "label": "strata-control-incomplete-no-problem",
+      "why": "strata-control-lives-behind-the-components-pointer: no problem recorded when the pointer version is incomplete -> as above, the owner never learns",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    if not control_whole(io, folder):\n        return dataclasses.replace(",
+      "new": "    if not control_whole(io, folder):\n        return terminal\n        return dataclasses.replace(",
+      "tests": [
+        "tests/test_strataupdate.py::test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone"
+      ]
+    },
+    {
+      "label": "strata-control-whole-skips-exec",
+      "why": "strata-control-lives-behind-the-components-pointer: control_whole does not check the interpreter is executable: Strata's handover execve fails and falls back to terminal, while this repo picked that version and serve engine cannot start",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "            and io.isexec(os.path.join(folder, *CONTROL_EXEC)))\n",
+      "new": "            and True)\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone"
+      ]
+    },
+    {
+      "label": "strata-control-stuck-dropped",
+      "why": "strata-control-lives-behind-the-components-pointer: stuck not recorded when terminal does not hand over (VERSION unreadable / source tree) -> when Strata says the pointer side has a new version available the engine is stopped to upgrade, and the install is never used",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "        return dataclasses.replace(terminal, stuck=why)\n",
+      "new": "        return terminal  # mutation: strata-control-stuck-dropped\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_terminal_that_never_hands_over_does_not_stop_the_engine",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_a_terminal_that_never_hands_over_does_not_stop_the_engine"
+      ]
+    },
+    {
+      "label": "strata-control-source-tree-hands-over",
+      "why": "strata-control-lives-behind-the-components-pointer: a source-tree terminal also treated as handing over (Strata does not) -> this repo picks a Control that Strata itself does not use",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    if version_key(have) is None or io.isdir(os.path.join(term, \".git\")):\n",
+      "new": "    if version_key(have) is None:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_terminal_that_never_hands_over_does_not_stop_the_engine",
+        "tests/test_engines.py::test_strata_control_hands_over_exactly_when_strata_would"
+      ],
+      "expect_red": [
+        "test_a_terminal_that_never_hands_over_does_not_stop_the_engine"
+      ]
+    },
+    {
+      "label": "strata-version-key-prerelease-rank",
+      "why": "strata-control-lives-behind-the-components-pointer: prerelease ranking differs from Strata's (rc before beta / prereleases after the release) -> handover judged differently from Strata",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    rank = {\"alpha\": 0, \"a\": 0, \"beta\": 1, \"b\": 1, \"rc\": 2}.get(word, 3)\n    return tuple(parts + [0] * (4 - len(parts))) + ((0, (rank, number)),)\n",
+      "new": "    rank = {\"alpha\": 0, \"a\": 0, \"beta\": 2, \"b\": 2, \"rc\": 1}.get(word, 3)\n    return tuple(parts + [0] * (4 - len(parts))) + ((2, (rank, number)),)\n",
+      "tests": [
+        "tests/test_engines.py::test_strata_version_key_orders_like_strata"
+      ],
+      "expect_red": [
+        "test_strata_version_key_orders_like_strata"
+      ]
+    },
+    {
+      "label": "strata-unusable-control-trusts-strata-when-stuck",
+      "why": "strata-control-lives-behind-the-components-pointer: follows Strata's available even when terminal does not hand over -> stops the engine to install a Control nobody will use",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        fixable = not ctl.stuck and s.action in (\"auto\", \"ask\")",
+      "new": "        fixable = s.action in (\"auto\", \"ask\")",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_terminal_that_never_hands_over_does_not_stop_the_engine"
+      ],
+      "expect_red": [
+        "test_a_terminal_that_never_hands_over_does_not_stop_the_engine"
+      ]
+    },
+    {
+      "label": "strata-unusable-control-ignores-strata-status",
+      "why": "strata-control-lives-behind-the-components-pointer: with the pointer at a broken Control, always auto regardless of whether Strata would install -> when Strata says current the step only ends not_offered and the owner never learns",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        fixable = not ctl.stuck and s.action in (\"auto\", \"ask\") and status.get(\"control\") == STRATA_WILL_INSTALL\n",
+      "new": "        fixable = not ctl.stuck and s.action in (\"auto\", \"ask\")\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone",
+        "tests/test_strataupdate.py::test_an_unusable_control_behind_the_pointer_does_not_stop_the_engine"
+      ],
+      "expect_red": [
+        "test_every_kind_of_unusable_control_is_broken_and_leaves_the_engine_alone"
+      ]
+    },
+    {
+      "label": "strata-asked-broken-never-cleared",
+      "why": "strata-control-lives-behind-the-components-pointer: asked_broken not cleared once Control is fine -> if the same version breaks again the owner is never told",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if st.pop(\"asked_broken\", None) is not None:\n",
+      "new": "        if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_repaired_control_is_forgotten_so_the_next_breakage_is_reported_again"
+      ],
+      "expect_red": [
+        "test_a_repaired_control_is_forgotten_so_the_next_breakage_is_reported_again"
+      ]
+    },
+    {
+      "label": "strata-update-readback-ignores-problem",
+      "why": "strata-control-lives-behind-the-components-pointer: Control's read-back problems ignored after the upgrade: a new Control missing serve/server.py (or even a version regression) reported as upgraded, only flipping to broken next tick",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "            if bad:                                 # installed but unusable",
+      "new": "            if False:                               # installed but unusable",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ],
+      "expect_red": [
+        "test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ]
+    },
+    {
+      "label": "strata-update-readback-ignores-regression",
+      "why": "strata-control-lives-behind-the-components-pointer: a Control version regression after the upgrade counts as a success",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if have.get(\"control\") and after.get(\"control\") and newer(have[\"control\"], after[\"control\"]):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_control_after_update_judges_the_readback"
+      ],
+      "expect_red": [
+        "test_control_after_update_judges_the_readback"
+      ]
+    },
+    {
+      "label": "strata-rollback-ignores-unusable-pointer",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback only restores Control when the read-back version changed: after the first upgrade into the new layout with an unusable new version (read-back still terminal's) -> the pointer keeps pointing at the broken version",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "                                  or (control_updated and (ctl.problem or ctl.stuck))):\n",
+      "new": "                                  or False):\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ],
+      "expect_red": [
+        "test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ]
+    },
+    {
+      "label": "strata-rollback-keeps-unusable-pointer",
+      "why": "strata-control-lives-behind-the-components-pointer: when back on terminal's version, a pointer at an unusable version is not moved away -> read-back still has problems and the rollback is reported as failed",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if cur.layout == \"components\" or cur.problem or cur.stuck:\n",
+      "new": "        if cur.layout == \"components\":\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ],
+      "expect_red": [
+        "test_an_update_whose_new_control_is_unusable_is_rolled_back_not_reported_as_updated"
+      ]
+    },
+    {
+      "label": "strata-engine-start-unpinned",
+      "why": "strata-control-lives-behind-the-components-pointer: serve engine does not pin Control when starting the engine (argv / files / working dir each computed separately) -> a pointer switch midway starts a mix of two versions",
+      "file": "src/local_llm/cli.py",
+      "old": "        dirs = EN.pin_dirs(d.profile, d.engine_dirs())",
+      "new": "        dirs = d.engine_dirs()",
+      "tests": [
+        "tests/test_cli_serve.py::test_serve_engine_resolves_the_strata_control_once"
+      ],
+      "expect_red": [
+        "test_serve_engine_resolves_the_strata_control_once"
+      ]
+    },
+    {
+      "label": "strata-bench-unpinned",
+      "why": "strata-control-lives-behind-the-components-pointer: serve bench does not pin Control when starting the engine -> as above",
+      "file": "src/local_llm/serve/bench.py",
+      "old": "    dirs = EN.pin_dirs(prof, deploy.engine_dirs())",
+      "new": "    dirs = deploy.engine_dirs()",
+      "tests": [
+        "tests/test_cli_serve.py::test_serve_bench_resolves_the_strata_control_once"
+      ],
+      "expect_red": [
+        "test_serve_bench_resolves_the_strata_control_once"
+      ]
+    },
+    {
+      "label": "strata-rollback-touches-control-it-did-not-update",
+      "why": "strata-control-lives-behind-the-components-pointer: only the engine upgraded and the health check failed; rollback also restores Control and moves the already-broken pointer -> next tick Strata says Control available and the engine is stopped for it for nothing",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "                                  or (control_updated and (ctl.problem or ctl.stuck))):\n",
+      "new": "                                  or (ctl.problem or ctl.stuck)):\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_engine_only_rollback_leaves_a_broken_control_pointer_where_it_was"
+      ],
+      "expect_red": [
+        "test_an_engine_only_rollback_leaves_a_broken_control_pointer_where_it_was"
+      ]
+    },
+    {
+      "label": "strata-update-readback-blames-old-problem",
+      "why": "strata-control-lives-behind-the-components-pointer: read-back problems that existed before the upgrade (strata update did not run, nothing installed) count as a broken new version -> rollback, pointer moved, and the never-installed version blacklisted",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if (ctl.problem or ctl.stuck) and ctl != before_ctl:\n",
+      "new": "    if ctl.problem or ctl.stuck:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_failed_repair_of_a_broken_control_is_retried_not_refused",
+        "tests/test_strataupdate.py::test_control_after_update_judges_the_readback"
+      ],
+      "expect_red": [
+        "test_a_failed_repair_of_a_broken_control_is_retried_not_refused"
+      ]
+    },
+    {
+      "label": "strata-rollback-refuses-what-did-not-change",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback also blacklists planned items that were never installed -> the version that could fix the broken Control is never tried again",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if part in changed:\n            st.setdefault(\"refused\", {}).setdefault(part, []).append(offered)\n",
+      "new": "        if True:\n            st.setdefault(\"refused\", {}).setdefault(part, []).append(offered)\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_partial_update_only_rolls_back_and_refuses_what_actually_changed"
+      ],
+      "expect_red": [
+        "test_a_partial_update_only_rolls_back_and_refuses_what_actually_changed"
+      ]
+    },
+    {
+      "label": "strata-rollback-control-from-plan",
+      "why": "strata-control-lives-behind-the-components-pointer: rollback restores Control because \"the plan included Control\": even when only the engine was installed it moves away the (broken) pointer Strata is using",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    errs = rollback(env, have, after, control_updated=\"control\" in changed)\n",
+      "new": "    errs = rollback(env, have, after, control_updated=any((x.part if isinstance(x, Step) else x.get(\"part\")) == \"control\" for x in auto))\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_partial_update_only_rolls_back_and_refuses_what_actually_changed"
+      ],
+      "expect_red": [
+        "test_a_partial_update_only_rolls_back_and_refuses_what_actually_changed"
+      ]
+    },
+    {
+      "label": "strata-recover-by-version-only",
+      "why": "strata-control-lives-behind-the-components-pointer: recovery after interruption only judges by version: a pointer switched to an unusable version (read-back unchanged) is not rolled back and the broken pointer stays",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if changed_parts(before, now_v, before_ctl, SI.control_now(d.strata_root, io=env)):",
+      "new": "    if now_v != before:",
+      "tests": [
+        "tests/test_strataupdate.py::test_recovering_an_interrupted_install_of_an_unusable_control_rolls_the_pointer_back"
+      ],
+      "expect_red": [
+        "test_recovering_an_interrupted_install_of_an_unusable_control_rolls_the_pointer_back"
+      ]
+    },
+    {
+      "label": "strata-recover-ignores-marker-control",
+      "why": "strata-control-lives-behind-the-components-pointer: the pre-upgrade Control stored in the interruption marker is not used (treated as an old marker) -> as above",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    before_ctl = _marker_control(marker)\n",
+      "new": "    before_ctl = None\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_recovering_an_interrupted_install_of_an_unusable_control_rolls_the_pointer_back"
+      ],
+      "expect_red": [
+        "test_recovering_an_interrupted_install_of_an_unusable_control_rolls_the_pointer_back"
+      ]
+    },
+    {
+      "label": "strata-changed-parts-version-only",
+      "why": "strata-control-lives-behind-the-components-pointer: \"did it really switch\" only looks at the version: a Control pointer switched to an unusable version (read-back unchanged) is judged as not switched",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if before_ctl is not None and now_ctl != before_ctl:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_changed_parts_reads_what_happened_not_what_was_planned"
+      ],
+      "expect_red": [
+        "test_changed_parts_reads_what_happened_not_what_was_planned"
+      ]
+    },
+    {
+      "label": "strata-broken-refused-message-dead",
+      "why": "strata-control-lives-behind-the-components-pointer: on refused, the direct message says \"Strata will not reinstall\" (the opposite of the truth: this repo refused)",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "(s.offered or \"—\") if was == \"refused\" else",
+      "new": "(s.offered or \"—\") if s.action == \"refused\" else",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_broken_control_whose_fix_was_refused_says_so"
+      ],
+      "expect_red": [
+        "test_a_broken_control_whose_fix_was_refused_says_so"
+      ]
+    },
+    {
+      "label": "strata-update-errors-never-cleared",
+      "why": "strata-control-lives-behind-the-components-pointer: a successful upgrade does not clear the \"not switched\" counter -> \"N in a row\" becomes \"N in total\", and occasional network blips blacklist a good version",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "                    ue.pop(\"%s:%s\" % (s_.part, s_.offered), None)\n",
+      "new": "                    pass\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_success_clears_that_versions_update_error_count"
+      ],
+      "expect_red": [
+        "test_a_success_clears_that_versions_update_error_count"
+      ]
+    },
+    {
+      "label": "omlx-a8-prefill-on",
+      "why": "omlx-a8-prefill-causes-qwen4-long-thinking-loop: enabling a8_prefill -> case 550087 at temperature 0, high thinking, loops forever",
+      "file": "src/local_llm/models/qwen4_35b_a3b_oq8e.py",
+      "old": "BUILD = OmlxBuild(model_id=\"Qwen4-35B-A3B-oQ8e-mtp\", ple_ssd_offload=True, a8_prefill=False, mtp=True,",
+      "new": "BUILD = OmlxBuild(model_id=\"Qwen4-35B-A3B-oQ8e-mtp\", ple_ssd_offload=True, a8_prefill=True, mtp=True,",
+      "tests": [
+        "tests/test_engines.py::test_omlx_model_settings_and_argv"
+      ],
+      "expect_red": [
+        "test_omlx_model_settings_and_argv"
+      ]
+    },
+    {
+      "label": "omlx-wire-missing-switch",
+      "why": "omlx-thinking-requires-explicit-enable-thinking: switch_field omitted -> with only reasoning_effort sent, the default enable_thinking=false keeps thinking off",
+      "file": "src/local_llm/models/qwen4_35b_a3b_oq8e.py",
+      "old": "                    switch_field=\"enable_thinking\")",
+      "new": "                    switch_field=\"\")",
+      "tests": [
+        "tests/test_models.py::test_engine_body_translates_omlx_thinking_fields"
+      ],
+      "expect_red": [
+        "test_engine_body_translates_omlx_thinking_fields"
+      ]
+    },
+    {
+      "label": "standby-strata-stops-omlx",
+      "why": "if the standby Strata rollback still runs pm2 stop unconditionally, it stops the resident oMLX production engine",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if active:\n        env.pm2(\"stop\", d.engine_app)\n",
+      "new": "    env.pm2(\"stop\", d.engine_app)\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_standby_strata_rollback_never_stops_the_resident_engine"
+      ],
+      "expect_red": [
+        "test_standby_strata_rollback_never_stops_the_resident_engine"
+      ]
+    },
+    {
+      "label": "omlx-ps-title-dropped",
+      "why": "omlx-setproctitle-hides-ps-argv: the health check ignores engine_ps_title and runs argv_drift on omlx-server directly -> permanently false PENDING after going live",
+      "file": "src/local_llm/serve/health.py",
+      "old": "        elif engine_ps_title:\n",
+      "new": "        elif False and engine_ps_title:\n",
+      "tests": [
+        "tests/test_health.py::test_judge_argv_and_live_settings_for_engines_that_setproctitle"
+      ],
+      "expect_red": [
+        "test_judge_argv_and_live_settings_for_engines_that_setproctitle"
+      ]
+    },
+    {
+      "label": "update-schedule-check-dropped",
+      "why": "the health check no longer verifies the strata auto-update timer registration (pm2/launchd) -> a timer that silently disappears still reports OK forever",
+      "file": "src/local_llm/serve/health.py",
+      "old": "    if deploy.strata_root:\n",
+      "new": "    if False and deploy.strata_root:\n",
+      "tests": [
+        "tests/test_health.py::test_judge_checks_update_schedule_in_pm2_or_launchd_when_strata_configured"
+      ],
+      "expect_red": [
+        "test_judge_checks_update_schedule_in_pm2_or_launchd_when_strata_configured"
+      ]
+    },
+    {
+      "label": "omlx-cache-max-size-dropped",
+      "why": "oMLX without --paged-ssd-cache-max-size -> falls back to unbounded auto, which computes 889GB on a 1.8TiB disk",
+      "file": "src/local_llm/engines/omlx.py",
+      "old": "        \"--paged-ssd-cache-max-size\", cache_max_size,\n",
+      "new": "",
+      "tests": [
+        "tests/test_engines.py::test_omlx_model_settings_and_argv"
+      ],
+      "expect_red": [
+        "test_omlx_model_settings_and_argv"
+      ]
+    },
+    {
+      "label": "embed-headroom-reverted",
+      "why": "embedding headroom factor reverts to 1.25 -> with oMLX resident at 64GB, 8.4-10.9GB available is wrongly rejected",
+      "file": "src/local_llm/serve/config.py",
+      "old": "EMBED_MEM_HEADROOM = 1.05\n",
+      "new": "EMBED_MEM_HEADROOM = 1.25\n",
+      "tests": [
+        "tests/test_embedgate.py::test_embed_need_mb_by_hand"
+      ],
+      "expect_red": [
+        "test_embed_need_mb_by_hand"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# githooks/commit-msg -- docs-sync: behavior-surface changes must ship a design doc (docs/**.md) in the same commit, or a whole-line
+# `Docs-Sync: n/a — <real reason>`. Thin shell: logic in devtools/lib/githookcli.py (criteria in devtools/lib/docssync.py).
+# Stdlib only: uses .venv if present, else falls back to python3. ⛔ No --no-verify. Design doc: docs/design/dev-gates.md.
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)" || exit 1
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || PY="python3"
+exec "$PY" "$REPO/devtools/lib/githookcli.py" commit-msg "$1"

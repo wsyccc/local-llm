@@ -1,0 +1,122 @@
+{
+  "_doc": "Deployment config for friday (10.0.0.9, M5 Pro 64GB): who may connect, which callers exist, which model and profile stay resident (since 2026-12-05: Qwen4-35B-A3B-oQ8e-mtp / oMLX 0.8.5, model and cache entirely on the external volume /Volumes/Models/omlx; the strata block is kept so the Strata software keeps auto-updating). Rules: src/local_llm/serve/deploycfg.py, design doc docs/design/deploy-config.md. ⛔ Never put any plaintext key here.",
+  "machine": "friday",
+  "repo_dir": "~/Work/Auto/local_llm",
+  "python": "~/.pyenv/versions/3.13.14/bin/python3.13",
+  "lan_addr": "10.0.0.9",
+  "proxy_port": 18080,
+  "engine_port": 18081,
+  "embed_port": 18082,
+  "allowed_peers": {
+    "server": "10.0.0.6",
+    "rusty": "10.0.0.8",
+    "friday": "10.0.0.9",
+    "loopback": "127.0.0.1"
+  },
+  "model": "qwen4-35b-a3b-oq8e",
+  "engine_profile": "omlx-metal",
+  "venv": "~/venvs/omlx",
+  "omlx": {
+    "model_dir": "/Volumes/Models/omlx/models",
+    "base_path": "/Volumes/Models/omlx/base",
+    "cache_dir": "/Volumes/Models/omlx/cache",
+    "cache_max_size": "512GB"
+  },
+  "embed_model": "qwen3-embedding-0.6b",
+  "key_dir": "~/.config/qwen-proxy/keys",
+  "usage_dir": "~/.local/state/qwen-serve",
+  "strata": {
+    "root": "~/.local/share/strata",
+    "data_dir": "/Volumes/Models/strata",
+    "update_cron": "20 4,16 * * *"
+  },
+  "notify_cmd": [
+    "~/.local/bin/notify-cli",
+    "dm",
+    "--markdown",
+    "@{file}"
+  ],
+  "embed_venv": "~/venvs/embed",
+  "heavy_lock_path": "/tmp/harness-pod-heavy.lock",
+  "heavy_lock_holder_card": "/tmp/harness-pod-heavy.lock.holder.json",
+  "heavy_lock_no_yield_why_prefixes": [
+    "harness-prepush",
+    "harness-pytest"
+  ],
+  "pm2": {
+    "engine_app": "local-llm-engine",
+    "proxy_app": "local-llm-proxy"
+  },
+  "web_search": {
+    "ssh": "nas",
+    "url": "http://127.0.0.1:18888/search",
+    "slots": 1,
+    "per_min": 12,
+    "per_hour": 120
+  },
+  "callers": {
+    "work": {
+      "default_priority": "background",
+      "max_pending": 8,
+      "embed": {
+        "input_types": [
+          "query",
+          "document"
+        ],
+        "default": "",
+        "max_pending": 8
+      },
+      "web_search": {
+        "max_pending": 2,
+        "per_min": 6,
+        "per_hour": 60
+      },
+      "hash_refresh_cmd": [
+        "/Users/user/Work/agent-dev-harness/bin/harness-python",
+        "/Users/user/Work/agent-dev-harness/bin/llm-work-key",
+        "hash"
+      ]
+    },
+    "gideon": {
+      "default_priority": "interactive",
+      "max_pending": 4,
+      "embed": {
+        "input_types": [
+          "document"
+        ],
+        "default": "document",
+        "max_pending": 4
+      },
+      "web_search": {
+        "max_pending": 2,
+        "per_min": 6,
+        "per_hour": 60
+      },
+      "handoff": true
+    },
+    "isolation-probe": {
+      "default_priority": "interactive",
+      "max_pending": 2,
+      "probe": true
+    },
+    "probe-bg": {
+      "default_priority": "background",
+      "max_pending": 4,
+      "probe": true
+    }
+  },
+  "pf_probes": [
+    {
+      "ssh": "server-remote",
+      "addr": "10.0.0.6"
+    },
+    {
+      "ssh": "rusty",
+      "addr": "10.0.0.8"
+    },
+    {
+      "ssh": "nas",
+      "addr": "10.0.0.5"
+    }
+  ]
+}

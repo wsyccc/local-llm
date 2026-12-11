@@ -1,0 +1,101 @@
+{
+  "test_cmd": [
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "tests/test_pi_loop.py",
+    "tests/test_relay.py"
+  ],
+  "mutations": [
+    {
+      "label": "guard-ignores-answer-budget",
+      "why": "(2): the guard still allows / records success after the verdict budget expired (the extension already withheld it on timeout; ledger and model disagree)",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "        return received is not None and time.monotonic() - received > ANSWER_BUDGET_S\n",
+      "new": "        return False\n",
+      "expect_red": [
+        "test_guard_answer_budget_keeps_the_ledger_in_line_with_what_the_model_saw",
+        "test_relay_hands_the_guard_the_time_it_received_the_request"
+      ]
+    },
+    {
+      "label": "relay-drops-received",
+      "why": "(2): the relay does not pass the request-received time to the guard, so the verdict budget is meaningless",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "                        verdict = g.on_tool_result(req.get(\"tool\"), req.get(\"content\"), req.get(\"isError\"), req.get(\"id\"),\n                                                   received=received)\n",
+      "new": "                        verdict = g.on_tool_result(req.get(\"tool\"), req.get(\"content\"), req.get(\"isError\"), req.get(\"id\"))\n",
+      "expect_red": [
+        "test_relay_hands_the_guard_the_time_it_received_the_request"
+      ]
+    },
+    {
+      "label": "ext-ignores-pi-cancel",
+      "why": "(3): guard requests ignore Pi's ctx.signal (cancellation waits for the full timeout)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\treturn anyOf.call(AbortSignal, [timeout, s]);\n",
+      "new": "\t\treturn timeout;\n",
+      "expect_red": [
+        "test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ]
+    },
+    {
+      "label": "ext-hardcodes-its-timeout",
+      "why": "(2): the extension hard-codes a second timeout value (a second source of truth that disagrees with Python's verdict budget)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "const GUARD_TIMEOUT_MS: number = Number(process.env.LOCAL_LLM_GUARD_TIMEOUT_MS || \"NaN\");\n",
+      "new": "const GUARD_TIMEOUT_MS: number = 30000;\n",
+      "expect_red": [
+        "test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels"
+      ]
+    },
+    {
+      "label": "ext-english-fallback",
+      "why": "(5): the extension's fallback message diverges from the guard's reason wording",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\t\treturn { block: true, reason: \"local_llm guard verdict unavailable; this tool call is not executed: \" + why(e) };\n",
+      "new": "\t\t\treturn { block: true, reason: \"local_llm guard unavailable, tool call refused: \" + why(e) };\n",
+      "expect_red": [
+        "test_guard_extension_reads_a_file_token_and_stops_waiting_when_pi_cancels",
+        "test_real_pi_guard_extension_fails_closed"
+      ]
+    },
+    {
+      "label": "runner-keeps-the-shared-tmpdir",
+      "why": "(6): TMPDIR not switched even with a private tmpdir (full text of long bash output lands in the shared temp dir)",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "    if tmpdir:\n        e.update({k: tmpdir for k in TMPDIR_KEYS})\n",
+      "new": "    if False:\n        e.update({k: tmpdir for k in TMPDIR_KEYS})\n",
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening",
+        "test_loop_wires_whitelist_extension_and_guard_into_pi",
+        "test_real_pi_bash_sees_neither_the_guard_token_nor_the_shared_tmp"
+      ]
+    },
+    {
+      "label": "runner-node-compile-cache-on",
+      "why": "(6): node compile cache not disabled (Pi's entry enableCompileCache writes to os.tmpdir() by default)",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "\"NODE_DISABLE_COMPILE_CACHE\": \"1\", ",
+      "new": "",
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening",
+        "test_loop_wires_whitelist_extension_and_guard_into_pi",
+        "test_real_pi_bash_sees_neither_the_guard_token_nor_the_shared_tmp"
+      ]
+    },
+    {
+      "label": "session-keeps-the-private-tmpdir",
+      "why": "(6): Pi's private temp dir not removed after the run (unredacted full text left on disk)",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "            shutil.rmtree(tmpdir, ignore_errors=True)\n",
+      "new": "            tmpdir = tmpdir      # mutation: not deleted\n",
+      "expect_red": [
+        "test_loop_wires_whitelist_extension_and_guard_into_pi",
+        "test_real_pi_bash_sees_neither_the_guard_token_nor_the_shared_tmp"
+      ]
+    }
+  ]
+}

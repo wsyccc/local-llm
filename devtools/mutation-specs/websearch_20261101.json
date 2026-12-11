@@ -1,0 +1,472 @@
+{
+  "mutations": [
+    {
+      "label": "ws-query-in-argv",
+      "why": "query terms spliced into ssh argv (visible in ps, re-parsed by the remote shell)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    rc, out = run(remote_argv(ssh, url), stdin_line(query),",
+      "new": "    rc, out = run(remote_argv(ssh, url) + [query], stdin_line(query),",
+      "tests": [
+        "tests/test_websearch_serve.py::test_query_goes_over_stdin_never_into_argv"
+      ],
+      "expect_red": [
+        "test_query_goes_over_stdin_never_into_argv"
+      ]
+    },
+    {
+      "label": "ws-inconclusive-as-empty",
+      "why": "no results + engine failures treated as \"no results\"",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    if not raw and failed:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_empty_results_with_failed_engines_is_inconclusive_not_empty"
+      ],
+      "expect_red": [
+        "test_empty_results_with_failed_engines_is_inconclusive_not_empty"
+      ]
+    },
+    {
+      "label": "ws-inconclusive-as-empty-agent",
+      "why": "no results + engine failures treated as \"no results\"",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    if not raw and failed:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_failed_search_goes_back_to_the_model_and_is_not_corrected"
+      ],
+      "expect_red": [
+        "test_failed_search_goes_back_to_the_model_and_is_not_corrected"
+      ]
+    },
+    {
+      "label": "ws-truncate-long-url",
+      "why": "overlong URLs kept after truncation (would point elsewhere and still count as a must-cite source)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        if not url.startswith((\"http://\", \"https://\")) or len(url) > C.WEB_SEARCH_MAX_URL_CHARS:\n",
+      "new": "        url = url[:C.WEB_SEARCH_MAX_URL_CHARS]\n        if not url.startswith((\"http://\", \"https://\")):\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_parse_output_normalises_results_like_gideon"
+      ],
+      "expect_red": [
+        "test_parse_output_normalises_results_like_gideon"
+      ]
+    },
+    {
+      "label": "ws-truncate-long-url-serve",
+      "why": "overlong URLs kept after truncation (would point elsewhere and still count as a must-cite source)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        if not url.startswith((\"http://\", \"https://\")) or len(url) > C.WEB_SEARCH_MAX_URL_CHARS:\n",
+      "new": "        url = url[:C.WEB_SEARCH_MAX_URL_CHARS]\n        if not url.startswith((\"http://\", \"https://\")):\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_url_of_exactly_500_chars_is_kept_501_is_dropped"
+      ],
+      "expect_red": [
+        "test_url_of_exactly_500_chars_is_kept_501_is_dropped"
+      ]
+    },
+    {
+      "label": "ws-secret-query-passes",
+      "why": "secret-looking queries let out",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    if _SECRET_MARKS.search(q):\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_query_problem_refuses_secrets_and_malformed_queries"
+      ],
+      "expect_red": [
+        "test_query_problem_refuses_secrets_and_malformed_queries"
+      ]
+    },
+    {
+      "label": "ws-rate-limit-caller-only",
+      "why": "rate limits only per caller, no service-wide limit (calls into the NAS container must be restrained)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        checks = ((\"\", limits_of(b.per_min, b.per_hour), \"the whole service\", \"web_search\"),\n",
+      "new": "        checks = ((\"\", limits_of(10 ** 6, 10 ** 6), \"the whole service\", \"web_search\"),\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_gate_rate_limits_the_caller_and_the_whole_service"
+      ],
+      "expect_red": [
+        "test_gate_rate_limits_the_caller_and_the_whole_service"
+      ]
+    },
+    {
+      "label": "ws-no-own-process-group",
+      "why": "ssh not in its own process group: killpg on reap misses the children it started (orphans)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "stderr=subprocess.PIPE,\n                             start_new_session=True)",
+      "new": "stderr=subprocess.PIPE)",
+      "tests": [
+        "tests/test_websearch_serve.py::test_run_remote_timeout_reaps_the_whole_process_group"
+      ],
+      "expect_red": [
+        "test_run_remote_timeout_reaps_the_whole_process_group"
+      ]
+    },
+    {
+      "label": "ws-drain-does-not-cut",
+      "why": "shutdown does not reap in-flight searches (ssh hangs until pm2 SIGKILL)",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "            settings.set_cutter(aid, cancel.set)\n",
+      "new": "",
+      "tests": [
+        "tests/test_websearch_serve.py::test_drain_cuts_an_in_flight_search_and_answers_restarting"
+      ],
+      "expect_red": [
+        "test_drain_cuts_an_in_flight_search_and_answers_restarting"
+      ]
+    },
+    {
+      "label": "ws-client-retries-backend-failure",
+      "why": "client treats 502 search_failed / search_inconclusive as unavailable and retries with backoff",
+      "file": "src/local_llm/client/websearch.py",
+      "old": "            fail = _REASON_FAILURE.get(reason) or CL.classify_status(status)\n",
+      "new": "            fail = CL.classify_status(status)\n",
+      "tests": [
+        "tests/test_websearch_client.py::test_backend_failures_are_not_retried"
+      ],
+      "expect_red": [
+        "test_backend_failures_are_not_retried"
+      ]
+    },
+    {
+      "label": "ws-judge-ignores-citations",
+      "why": "an answer that does not cite the returned URLs still judged valid",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    if seen_urls and not got:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_still_uncited_after_one_correction_is_invalid_and_blanked"
+      ],
+      "expect_red": [
+        "test_still_uncited_after_one_correction_is_invalid_and_blanked"
+      ]
+    },
+    {
+      "label": "ws-judge-ignores-citations-agent",
+      "why": "an answer that does not cite the returned URLs still judged valid",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    if seen_urls and not got:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_judge_by_hand"
+      ],
+      "expect_red": [
+        "test_judge_by_hand"
+      ]
+    },
+    {
+      "label": "ws-invalid-text-leaks",
+      "why": "text handed over although still invalid after correction (as in Client.run: invalid text must not flow out with the result)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "        return self.loop.result.text if self.ok else \"\"\n",
+      "new": "        return self.loop.result.text\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_still_uncited_after_one_correction_is_invalid_and_blanked"
+      ],
+      "expect_red": [
+        "test_still_uncited_after_one_correction_is_invalid_and_blanked"
+      ]
+    },
+    {
+      "label": "ws-answer-step-keeps-tools-on",
+      "why": "tools still enabled on the last step reserved for answering (the model keeps searching and never answers)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "tool_choice=\"none\",\n",
+      "new": "tool_choice=\"auto\",\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_last_step_is_kept_for_an_answer_with_tools_off"
+      ],
+      "expect_red": [
+        "test_last_step_is_kept_for_an_answer_with_tools_off"
+      ]
+    },
+    {
+      "label": "ws-no-shlex-quote",
+      "why": "the remote shell re-parses the spliced command: an unquoted script breaks",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "\"python3\", \"-c\", shlex.quote(remote_script(url))]",
+      "new": "\"python3\", \"-c\", remote_script(url)]",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_command_survives_the_remote_shell_unchanged"
+      ],
+      "expect_red": [
+        "test_remote_command_survives_the_remote_shell_unchanged"
+      ]
+    },
+    {
+      "label": "ws-gate-no-closing-check",
+      "why": "the request holding a slot at shutdown still goes out via ssh",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "            if closing() or (cancel is not None and cancel.is_set()):",
+      "new": "            if False:",
+      "tests": [
+        "tests/test_websearch_serve.py::test_gate_answers_restarting_while_closing_without_searching_or_spending_quota"
+      ],
+      "expect_red": [
+        "test_gate_answers_restarting_while_closing_without_searching_or_spending_quota"
+      ]
+    },
+    {
+      "label": "ws-remote-unbounded-read",
+      "why": "remote read() without a cap: waits forever when the peer announces a large body and keeps the connection open",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        \" b=x.read(M+1)\\n\"",
+      "new": "        \" b=x.read()\\n\"",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_script_reads_at_most_max_plus_one_bytes"
+      ],
+      "expect_red": [
+        "test_remote_script_reads_at_most_max_plus_one_bytes"
+      ]
+    },
+    {
+      "label": "ws-retry-after-first-scope",
+      "why": "Retry-After only reports the first blocked window (the longer one is ignored, a wasted trip)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "            if wait > worst[0]:\n",
+      "new": "            if wait > 0 and not worst[0]:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_retry_after_is_the_longest_binding_window"
+      ],
+      "expect_red": [
+        "test_retry_after_is_the_longest_binding_window"
+      ]
+    },
+    {
+      "label": "ws-unicode-format-chars-pass",
+      "why": "C1 / line separators / bidi control characters let out",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    if any(unicodedata.category(ch) in _BAD_CATEGORIES or ch in _BIDI_CONTROLS for ch in q):\n",
+      "new": "    if any(ord(ch) < 32 or ord(ch) == 127 for ch in q):\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_query_problem_refuses_secrets_and_malformed_queries"
+      ],
+      "expect_red": [
+        "test_query_problem_refuses_secrets_and_malformed_queries"
+      ]
+    },
+    {
+      "label": "ws-client-no-head-cap",
+      "why": "client uses the whole budget as the socket timeout (waits out the entire budget when the peer stalls)",
+      "file": "src/local_llm/client/websearch.py",
+      "old": "timeout=min(head_cap, left),",
+      "new": "timeout=left,",
+      "tests": [
+        "tests/test_websearch_client.py::test_header_wait_is_capped_by_the_servers_queue_and_search_timeouts"
+      ],
+      "expect_red": [
+        "test_header_wait_is_capped_by_the_servers_queue_and_search_timeouts"
+      ]
+    },
+    {
+      "label": "ws-agent-no-deadline-clip",
+      "why": "a single search's budget not clamped to the remaining overall budget",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "            budget = min(budget, self.deadline - self.client.clock())\n",
+      "new": "            pass\n",
+      "tests": [
+        "tests/test_websearch_agent.py::test_each_search_is_clipped_to_what_is_left_of_the_whole_budget"
+      ],
+      "expect_red": [
+        "test_each_search_is_clipped_to_what_is_left_of_the_whole_budget"
+      ]
+    },
+    {
+      "label": "ws-not-searched-fixed-with-one-step",
+      "why": "repairing \"did not search\" with only 1 step left: a wasted search that always ends in max_steps",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    need = 2 if why == WHY_NOT_SEARCHED else 1",
+      "new": "    need = 1",
+      "tests": [
+        "tests/test_websearch_agent.py::test_not_searched_with_only_one_step_left_is_not_corrected"
+      ],
+      "expect_red": [
+        "test_not_searched_with_only_one_step_left_is_not_corrected"
+      ]
+    },
+    {
+      "label": "ws-usage-misses-rate-limited",
+      "why": "usage summary does not count rate-limit rejections as \"rejected on the spot\"",
+      "file": "src/local_llm/serve/usage.py",
+      "old": "S.CLOSED, WS.QUEUE_RATE_LIMITED):",
+      "new": "S.CLOSED):",
+      "tests": [
+        "tests/test_websearch_serve.py::test_usage_summary_counts_rate_limited_searches_as_rejected"
+      ],
+      "expect_red": [
+        "test_usage_summary_counts_rate_limited_searches_as_rejected"
+      ]
+    },
+    {
+      "label": "ws-cited-underscore-ends-url",
+      "why": "underscore treated as URL end: Mercury counted as a citation of Mercury_(planet)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "_URL_STOP = frozenset(\"<>[]{}\\\"|)*`\")",
+      "new": "_URL_STOP = frozenset(\"<>[]{}\\\"|)*`_\")",
+      "tests": [
+        "tests/test_websearch_agent.py::test_cited_keeps_parentheses_and_reserved_escapes"
+      ],
+      "expect_red": [
+        "test_cited_keeps_parentheses_and_reserved_escapes"
+      ]
+    },
+    {
+      "label": "ws-follows-redirects",
+      "why": "remote follows redirects",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "o=U.build_opener(N)\\n",
+      "new": "o=U.build_opener()\\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ],
+      "expect_red": [
+        "test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ]
+    },
+    {
+      "label": "ws-remote-no-size-check",
+      "why": "remote read of MAX+1 bytes does not report too-large",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        \"if len(b)>M:\\n\"",
+      "new": "        \"if False:\\n\"",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ],
+      "expect_red": [
+        "test_remote_script_posts_the_query_form_with_safesearch_and_never_follows_redirects"
+      ]
+    },
+    {
+      "label": "ws-local-stdout-uncapped",
+      "why": "local stdout not capped",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "                if n > cap_bytes:\n",
+      "new": "                if False:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_run_remote_refuses_oversized_output"
+      ],
+      "expect_red": [
+        "test_run_remote_refuses_oversized_output"
+      ]
+    },
+    {
+      "label": "ws-ssh-stderr-dropped",
+      "why": "ssh's own errors reported without a category (stderr dropped entirely)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    if int(rc) == SSH_FAILED_RC and not chunks:\n",
+      "new": "    if False:\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_ssh_own_failure_is_classified_and_the_raw_line_stays_in_the_proxy_log"
+      ],
+      "expect_red": [
+        "test_ssh_own_failure_is_classified_and_the_raw_line_stays_in_the_proxy_log"
+      ]
+    },
+    {
+      "label": "ws-ssh-raw-line-leaks",
+      "why": "raw ssh output (with host / address / user name) leaks into the 502 body / healthz",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        raise SearchError(KIND_UNREACHABLE, \"ssh cannot reach the search backend host (rc=%d, reason: %s; raw line in the proxy log)\" % (rc, cat))\n",
+      "new": "        raise SearchError(KIND_UNREACHABLE, \"ssh cannot reach the search backend host (rc=%d, reason: %s): %s\" % (rc, cat, line))\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_ssh_own_failure_is_classified_and_the_raw_line_stays_in_the_proxy_log"
+      ],
+      "expect_red": [
+        "test_ssh_own_failure_is_classified_and_the_raw_line_stays_in_the_proxy_log"
+      ]
+    },
+    {
+      "label": "ws-stderr-drain-blocks",
+      "why": "waits forever on the stderr pipe while a descendant holds it",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    th.join(timeout=STREAM_DRAIN_S)\n    th_err.join(timeout=STREAM_DRAIN_S)\n    if th.is_alive() or th_err.is_alive():\n",
+      "new": "    th.join()\n    th_err.join()\n    if th.is_alive() or th_err.is_alive():\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_run_remote_does_not_hang_on_a_pipe_a_descendant_still_holds"
+      ],
+      "expect_red": [
+        "test_run_remote_does_not_hang_on_a_pipe_a_descendant_still_holds"
+      ]
+    },
+    {
+      "label": "ws-answer-step-no-budget-misclassified",
+      "why": "budget gone by the time to answer, reported as max_steps / invalid_output",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "    if no_budget and why == TL.STOP_MAX_STEPS:",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_websearch_agent.py::test_budget_running_out_before_the_answer_step_is_a_timeout"
+      ],
+      "expect_red": [
+        "test_budget_running_out_before_the_answer_step_is_a_timeout"
+      ]
+    },
+    {
+      "label": "ws-not-searched-fix-takes-all-steps",
+      "why": "the \"did not search\" correction gives all steps to tools (no answer step left)",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "                               max_steps=left_steps - 1, tool_choice=\"auto\", **common)",
+      "new": "                               max_steps=left_steps, tool_choice=\"auto\", **common)",
+      "tests": [
+        "tests/test_websearch_agent.py::test_not_searched_goes_to_search_and_still_keeps_the_last_step_for_an_answer"
+      ],
+      "expect_red": [
+        "test_not_searched_goes_to_search_and_still_keeps_the_last_step_for_an_answer"
+      ]
+    },
+    {
+      "label": "ws-closed-tool-still-searches",
+      "why": "a search call on the \"answer only\" step is still really executed",
+      "file": "src/local_llm/agent/websearch.py",
+      "old": "        if self.closed:",
+      "new": "        if False:",
+      "tests": [
+        "tests/test_websearch_agent.py::test_still_calling_tools_on_the_answer_step_is_invalid_and_does_not_search"
+      ],
+      "expect_red": [
+        "test_still_calling_tools_on_the_answer_step_is_invalid_and_does_not_search"
+      ]
+    },
+    {
+      "label": "ws-remote-read-timeout-unhandled",
+      "why": "remote body-read timeout not wrapped (reported as bad_shape)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "        \"try:\\n\"\n        \" b=x.read(M+1)\\n\"\n        \"except Exception as e:\\n\"\n        \" print('STATUS 0 upstream:'+type(e).__name__);sys.exit(0)\\n\"\n",
+      "new": "        \"b=x.read(M+1)\\n\"\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_remote_read_timeout_is_upstream_trouble_not_a_missing_status_line"
+      ],
+      "expect_red": [
+        "test_remote_read_timeout_is_upstream_trouble_not_a_missing_status_line"
+      ]
+    },
+    {
+      "label": "ws-answers-unknown-fails-search",
+      "why": "an unrecognized answer item fails the whole search",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "            dropped += 1\n",
+      "new": "            raise SearchError(KIND_BAD_SHAPE, \"x\")\n",
+      "tests": [
+        "tests/test_websearch_serve.py::test_answers_are_objects_on_the_real_searxng_and_strings_on_old_ones"
+      ],
+      "expect_red": [
+        "test_answers_are_objects_on_the_real_searxng_and_strings_on_old_ones"
+      ]
+    },
+    {
+      "label": "ws-format-chars-not-stripped-for-secrets",
+      "why": "zero-width characters not removed before secret checks (an s<ZWSP>k- prefix evades the criterion)",
+      "file": "src/local_llm/serve/websearch.py",
+      "old": "    q = \"\".join(ch for ch in q if unicodedata.category(ch) != \"Cf\")",
+      "new": "    q = q",
+      "tests": [
+        "tests/test_websearch_serve.py::test_query_problem_refuses_secrets_and_malformed_queries"
+      ],
+      "expect_red": [
+        "test_query_problem_refuses_secrets_and_malformed_queries"
+      ]
+    }
+  ]
+}

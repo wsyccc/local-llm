@@ -1,0 +1,313 @@
+{
+  "test_cmd": [
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "tests/test_pi_loop.py"
+  ],
+  "mutations": [
+    {
+      "label": "guard-no-whitelist",
+      "why": "req2: tools outside the allowlist (bash / write) must be blocked; ⛔ do not trust the name the model picked",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if tool not in policy.tools:\n        return BLOCK_NOT_ALLOWED",
+      "new": "    if False:\n        return BLOCK_NOT_ALLOWED",
+      "expect_red": [
+        "test_req2_whitelist_is_required_explicit_and_enforced",
+        "test_loop_wires_whitelist_extension_and_guard_into_pi"
+      ]
+    },
+    {
+      "label": "guard-empty-whitelist-allowed",
+      "why": "req2: an empty allowlist must be a programming error (Pi treats empty --tools as everything enabled)",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if not names:\n        raise ValueError(",
+      "new": "    if False:\n        raise ValueError(",
+      "expect_red": [
+        "test_req2_whitelist_is_required_explicit_and_enforced"
+      ]
+    },
+    {
+      "label": "guard-write-in-add-dirs",
+      "why": "req3: write-type tools may only write under cwd; add_dirs are read-only",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "write_roots=(dirs[0],)",
+      "new": "write_roots=tuple(dict.fromkeys(dirs))",
+      "expect_red": [
+        "test_req3_reads_stay_in_cwd_and_add_dirs_writes_stay_in_cwd"
+      ]
+    },
+    {
+      "label": "guard-bad-input-as-cwd",
+      "why": "req3: read / write without a path must be blocked as bad input, ⛔ not let through as cwd",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "        if tool not in OPTIONAL_PATH_TOOLS:\n            return BLOCK_BAD_INPUT, \"missing argument %s\" % field\n",
+      "new": "",
+      "expect_red": [
+        "test_req3_reads_stay_in_cwd_and_add_dirs_writes_stay_in_cwd"
+      ]
+    },
+    {
+      "label": "guard-no-total-limit",
+      "why": "req4: tool calls after the total cap is reached must be blocked (do not run commands whose output cannot be seen)",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "    if room_chars <= 0:",
+      "new": "    if False:",
+      "expect_red": [
+        "test_req4_total_cap_cuts_the_last_result_and_stops_further_tools",
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "guard-no-reservation",
+      "why": "req4: allowing a call must reserve quota so a parallel batch stays bounded",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                hold = min(lim.tool_output_chars, room)",
+      "new": "                hold = 0",
+      "expect_red": [
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "guard-hold-ignores-tool-cap",
+      "why": "req4: a reservation must not exceed the per-call cap (otherwise one allow fills the total and the rest of the batch is blocked)",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                hold = min(lim.tool_output_chars, room)",
+      "new": "                hold = room",
+      "expect_red": [
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "guard-no-tool-clip",
+      "why": "req4: every result must be truncated to the per-call cap",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "            limit = min(lim.tool_output_chars, free)",
+      "new": "            limit = free",
+      "expect_red": [
+        "test_req4_each_result_is_capped_and_marked",
+        "test_loop_wires_whitelist_extension_and_guard_into_pi"
+      ]
+    },
+    {
+      "label": "guard-bash-keeps-head",
+      "why": "req4: bash results must keep the tail (errors / exit code are at the end)",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "tail=name in TAIL_TOOLS",
+      "new": "tail=False",
+      "expect_red": [
+        "test_req4_each_result_is_capped_and_marked"
+      ]
+    },
+    {
+      "label": "guard-skips-scrub",
+      "why": "Gideon parity: every tool result must go through the caller's scrub before reaching the model",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                text = str(self.scrub(text))",
+      "new": "                text = str(text)",
+      "expect_red": [
+        "test_scrub_runs_on_every_result_before_it_is_capped_and_a_broken_scrub_withholds"
+      ]
+    },
+    {
+      "label": "guard-broken-scrub-passes-original",
+      "why": "Gideon parity: when scrub raises, ⛔ do not let the raw text through",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                scrub_err = type(e).__name__",
+      "new": "                pass",
+      "expect_red": [
+        "test_scrub_runs_on_every_result_before_it_is_capped_and_a_broken_scrub_withholds"
+      ]
+    },
+    {
+      "label": "loop-leaks-partial-text",
+      "why": "req5: on failure text must be empty (⛔ do not hand over Pi's half-finished mid-run text as the answer)",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "text=str(res.get(\"final_text\") or \"\").strip() if ok else \"\"",
+      "new": "text=str(res.get(\"final_text\") or \"\").strip()",
+      "expect_red": [
+        "test_req5_model_unavailable_is_an_explicit_failure_with_no_text",
+        "test_req5_empty_or_unverified_answers_are_not_passed_off"
+      ]
+    },
+    {
+      "label": "loop-upstream-failure-unseen",
+      "why": "req5: last upstream response non-200 / error in the stream = model_unavailable, ⛔ not lumped into pi_error",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "    if not last or last.get(\"refused\"):\n        return False\n",
+      "new": "    if True:\n        return False\n",
+      "expect_red": [
+        "test_req5_model_unavailable_is_an_explicit_failure_with_no_text",
+        "test_classify_names_every_way_a_run_can_end"
+      ]
+    },
+    {
+      "label": "loop-empty-answer-ok",
+      "why": "req5: an empty answer ⛔ must not be handed over as ok",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "    if not str(res.get(\"final_text\") or \"\").strip():\n        return False, FAIL_EMPTY",
+      "new": "    if False:\n        return False, FAIL_EMPTY",
+      "expect_red": [
+        "test_req5_empty_or_unverified_answers_are_not_passed_off",
+        "test_classify_names_every_way_a_run_can_end"
+      ]
+    },
+    {
+      "label": "loop-truncated-ok",
+      "why": "req5: an answer truncated at the cap ⛔ must not be handed over as ok",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "    if stats.get(\"last_stop\") == \"length\":",
+      "new": "    if False:",
+      "expect_red": [
+        "test_req5_pi_exit_code_zero_is_not_success",
+        "test_classify_names_every_way_a_run_can_end"
+      ]
+    },
+    {
+      "label": "session-ok-ignores-stop-reason",
+      "why": "req5: Pi --mode json exits 0 on errors too; ok must look at stopReason",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "                 and stats.get(\"last_stop\") not in FAILED_STOPS)",
+      "new": "                 and True)",
+      "expect_red": [
+        "test_req5_model_unavailable_is_an_explicit_failure_with_no_text"
+      ]
+    },
+    {
+      "label": "session-final-text-from-file",
+      "why": "req5: the final answer is the one kept in memory, ⛔ not read back from the truncated event file (long answers would fall back to an earlier intermediate message)",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "final_text=str(res[\"final_text\"]) if \"final_text\" in res else last_assistant_text(events))",
+      "new": "final_text=last_assistant_text(events))",
+      "expect_red": [
+        "test_req5_pi_exit_code_zero_is_not_success"
+      ]
+    },
+    {
+      "label": "session-skips-guard-extension",
+      "why": "req2/req3: when a guard is given, the guard extension must be loaded (otherwise Pi never asks the guard and nothing is blocked)",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "        extensions = tuple(extensions) + (GD.EXTENSION_PATH,)",
+      "new": "        extensions = tuple(extensions)",
+      "expect_red": [
+        "test_loop_wires_whitelist_extension_and_guard_into_pi",
+        "test_real_pi_guard_extension_blocks_and_clips"
+      ]
+    },
+    {
+      "label": "runner-prompt-not-escaped",
+      "why": "req3: a prompt starting with @ makes Pi read the file into the first message (bypassing hooks); a space must be prepended",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "    return out + [safe_prompt(prompt)]",
+      "new": "    return out + [prompt]",
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening"
+      ]
+    },
+    {
+      "label": "runner-no-proxy-missing",
+      "why": "hardening: Pi's connection to the local relay (with token) must not go through HTTP(S)_PROXY",
+      "file": "src/local_llm/agent/pi/runner.py",
+      "old": "\",\".join(dict.fromkeys(have + list(NO_PROXY_HOSTS)))",
+      "new": "\",\".join(dict.fromkeys(have))",
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening"
+      ]
+    },
+    {
+      "label": "relay-guard-reply-not-ascii",
+      "why": "req4: guard responses are ASCII-escaped (a lone surrogate in a result would crash utf-8 encoding on the spot)",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "                data = json.dumps(verdict).encode(\"ascii\")",
+      "new": "                data = json.dumps(verdict, ensure_ascii=False).encode(\"utf-8\")",
+      "expect_red": [
+        "test_guard_endpoints_need_the_token_and_refuse_garbage"
+      ]
+    },
+    {
+      "label": "ext-keeps-details",
+      "why": "req4 / scrub: details must be cleared when a result is replaced (it holds untruncated / unredacted text that would land in the event stream)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\t\treturn v.isError === true ? { content: v.content, details: {}, isError: true } : { content: v.content, details: {} };",
+      "new": "\t\t\treturn v.isError === true ? { content: v.content, details: {}, isError: true } : { content: v.content };",
+      "expect_red": [
+        "test_prompt_env_and_extension_hardening",
+        "test_real_pi_guard_extension_blocks_and_clips"
+      ]
+    },
+    {
+      "label": "ext-tool-call-fails-open-real-pi",
+      "why": "req2/req3: the extension must block when the guard cannot be reached in a real Pi (the static lock from the pitfall card lives in pitfalls.json)",
+      "file": "src/local_llm/agent/pi/guard_ext.ts",
+      "old": "\t\t\treturn { block: true, reason: \"local_llm guard verdict unavailable; this tool call is not executed: \" + why(e) };",
+      "new": "\t\t\treturn undefined; // mutation: allow when the guard cannot be asked",
+      "expect_red": [
+        "test_real_pi_guard_extension_fails_closed",
+        "test_prompt_env_and_extension_hardening"
+      ]
+    },
+    {
+      "label": "pyproject-drops-guard-extension",
+      "why": "req1: the extension is a .ts file; without package-data, callers installing by tag do not get it",
+      "file": "pyproject.toml",
+      "old": "\"local_llm.agent.pi\" = [\"*.ts\"]",
+      "new": "\"local_llm.agent.pi\" = []",
+      "expect_red": [
+        "test_req1_guard_extension_ships_with_the_package"
+      ]
+    },
+    {
+      "label": "guard-reserved-lies-about-total",
+      "why": "req4: when only filled by same-batch reservations, ⛔ do not tell the model \"total cap reached, stop calling tools\"",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "        if room_chars + reserved_chars > 0:",
+      "new": "        if False:",
+      "expect_red": [
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "guard-hold-never-released",
+      "why": "req4: reservations must be settled when results come back, ⛔ not held forever",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                self.reserved -= q.pop(0)",
+      "new": "                q.pop(0)",
+      "expect_red": [
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "guard-holds-overwrite",
+      "why": "req4: repeated / empty toolCallIds must be settled in a queue, ⛔ the later one must not overwrite the earlier",
+      "file": "src/local_llm/agent/pi/guard.py",
+      "old": "                self.holds.setdefault(self._key(name, cid), []).append(hold)",
+      "new": "                self.holds[self._key(name, cid)] = [hold]",
+      "expect_red": [
+        "test_req4_parallel_batch_is_bounded_before_anything_runs"
+      ]
+    },
+    {
+      "label": "loop-guard-missed-counts-starts",
+      "why": "req5: reconcile missed guard queries against calls actually executed, ⛔ not by counting tool_execution_start (bad arguments would be misjudged)",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "    executed = stats.get(\"executed\")",
+      "new": "    executed = [[n, \"\"] for n in stats.get(\"tool_names\") or []]",
+      "expect_red": [
+        "test_req5_pi_exit_code_zero_is_not_success"
+      ]
+    },
+    {
+      "label": "loop-4xx-as-unavailable",
+      "why": "req5: upstream 4xx (including context preserved) = the request itself is wrong, ⛔ not reported as service unavailable",
+      "file": "src/local_llm/agent/pi/loop.py",
+      "old": "        if _upstream_rejected(last):",
+      "new": "        if False:",
+      "expect_red": [
+        "test_classify_names_every_way_a_run_can_end"
+      ]
+    }
+  ]
+}

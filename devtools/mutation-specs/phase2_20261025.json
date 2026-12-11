@@ -1,0 +1,274 @@
+{
+  "mutations": [
+    {
+      "label": "background-cannot-preempt-batch",
+      "why": "original bug: only the interactive tier could preempt background",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "    return _rank(waiting_priority) < _rank(running_priority)",
+      "new": "    return waiting_priority == C.PRIORITY_INTERACTIVE and running_priority != C.PRIORITY_INTERACTIVE",
+      "tests": [
+        "tests/test_sched.py"
+      ],
+      "expect_red": [
+        "test_background_preempts_a_running_batch_stream_but_never_the_other_way",
+        "test_agent_turn_gets_the_slot_at_once_while_a_batch_stream_runs",
+        "test_agent_turn_cuts_in_front_of_a_long_batch_stream_through_the_proxy"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_sched.py::test_background_preempts_a_running_batch_stream_but_never_the_other_way",
+        "tests/test_sched.py::test_agent_turn_gets_the_slot_at_once_while_a_batch_stream_runs",
+        "tests/test_sched.py::test_agent_turn_cuts_in_front_of_a_long_batch_stream_through_the_proxy"
+      ]
+    },
+    {
+      "label": "batch-before-background",
+      "why": "batch tier queued ahead of the background tier",
+      "file": "src/local_llm/serve/config.py",
+      "old": "PRIORITIES: Tuple[str, ...] = (PRIORITY_INTERACTIVE, PRIORITY_BACKGROUND, PRIORITY_BATCH)",
+      "new": "PRIORITIES: Tuple[str, ...] = (PRIORITY_INTERACTIVE, PRIORITY_BATCH, PRIORITY_BACKGROUND)",
+      "tests": [
+        "tests/test_sched.py"
+      ],
+      "expect_red": [
+        "test_pick_next_puts_batch_behind_background_and_a_starved_batch_in_front"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_sched.py::test_pick_next_puts_batch_behind_background_and_a_starved_batch_in_front"
+      ]
+    },
+    {
+      "label": "starvation-per-caller-only",
+      "why": "starvation still counted per caller (a starved background drags batch down)",
+      "file": "src/local_llm/serve/sched.py",
+      "old": "    if t.priority != C.PRIORITY_INTERACTIVE and (t.caller, t.priority) in starved:",
+      "new": "    if t.priority != C.PRIORITY_INTERACTIVE and any(c == t.caller for c, _p in starved):",
+      "tests": [
+        "tests/test_sched.py"
+      ],
+      "expect_red": [
+        "test_pick_next_puts_batch_behind_background_and_a_starved_batch_in_front"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_sched.py::test_pick_next_puts_batch_behind_background_and_a_starved_batch_in_front"
+      ]
+    },
+    {
+      "label": "settle-only-background",
+      "why": "batch preempted right after admission and merged into the same prefill batch as its preemptor",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "and ticket.priority != C.PRIORITY_INTERACTIVE and ticket.wait_preempted(C.BACKGROUND_SETTLE_S)):",
+      "new": "and ticket.priority == C.PRIORITY_BACKGROUND and ticket.wait_preempted(C.BACKGROUND_SETTLE_S)):",
+      "tests": [
+        "tests/test_sched.py"
+      ],
+      "expect_red": [
+        "test_batch_that_is_preempted_before_connecting_never_reaches_the_engine"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_sched.py::test_batch_that_is_preempted_before_connecting_never_reaches_the_engine"
+      ]
+    },
+    {
+      "label": "no-progress-noted",
+      "why": "proxy does not record progress, so idle time of long streams keeps growing",
+      "file": "src/local_llm/serve/proxy.py",
+      "old": "settings.sched.note_progress(ticket)     # the health check uses this to judge whether a streaming request is stuck",
+      "new": "pass   # mutation: progress not recorded",
+      "tests": [
+        "tests/test_sched.py"
+      ],
+      "expect_red": [
+        "test_proxy_notes_progress_while_a_stream_flows"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_sched.py::test_proxy_notes_progress_while_a_stream_flows"
+      ]
+    },
+    {
+      "label": "stall-never",
+      "why": "a stuck stream cannot be detected",
+      "file": "src/local_llm/serve/health.py",
+      "old": "            if idle > stall_s:",
+      "new": "            if False:",
+      "tests": [
+        "tests/test_health.py"
+      ],
+      "expect_red": [
+        "test_a_long_agent_stream_that_keeps_producing_is_not_stuck_but_a_silent_one_is"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_health.py::test_a_long_agent_stream_that_keeps_producing_is_not_stuck_but_a_silent_one_is"
+      ]
+    },
+    {
+      "label": "tick-no-stall",
+      "why": "tick_state not given the window: legitimate long streams still reported as stuck",
+      "file": "src/local_llm/serve/health.py",
+      "old": "            problems += sched_problems(probe.get(\"body\"), stall_s=stall_alert_s(deploy.model.context_window))",
+      "new": "            problems += sched_problems(probe.get(\"body\"))",
+      "tests": [
+        "tests/test_health.py"
+      ],
+      "expect_red": [
+        "test_tick_state_uses_the_deploy_window_for_stalls"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_health.py::test_tick_state_uses_the_deploy_window_for_stalls"
+      ]
+    },
+    {
+      "label": "only-background-streams",
+      "why": "batch tier sent with stream=False, cannot be preempted",
+      "file": "src/local_llm/client/core.py",
+      "old": "    return priority != \"interactive\"",
+      "new": "    return priority == \"background\"",
+      "tests": [
+        "tests/test_client.py"
+      ],
+      "expect_red": [
+        "test_batch_always_streams_too"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_client.py::test_batch_always_streams_too"
+      ]
+    },
+    {
+      "label": "no-schema-fix",
+      "why": "nullable types reach the engine unchanged",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "        if len(rest) == 1 and isinstance(rest[0], str):",
+      "new": "        if False:",
+      "tests": [
+        "tests/test_relay.py"
+      ],
+      "expect_red": [
+        "test_single_type_schema_by_hand",
+        "test_rewrite_body_single_types_the_tools_and_keeps_the_rest"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_relay.py::test_single_type_schema_by_hand",
+        "tests/test_relay.py::test_rewrite_body_single_types_the_tools_and_keeps_the_rest"
+      ]
+    },
+    {
+      "label": "rewrite-skips-tools",
+      "why": "rewrite_body does not touch tools",
+      "file": "src/local_llm/agent/pi/relay.py",
+      "old": "        out[\"tools\"], _fixed, _unions = single_type_tools(out[\"tools\"])",
+      "new": "        out[\"tools\"] = out[\"tools\"]   # mutation: not normalized",
+      "tests": [
+        "tests/test_relay.py"
+      ],
+      "expect_red": [
+        "test_rewrite_body_single_types_the_tools_and_keeps_the_rest"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_relay.py::test_rewrite_body_single_types_the_tools_and_keeps_the_rest"
+      ]
+    },
+    {
+      "label": "kind-code-low",
+      "why": "code changes get low effort (E2: slower than medium)",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "                                 \"code\": \"medium\", \"fix\": \"medium\", \"debug\": \"medium\"}",
+      "new": "                                 \"code\": \"low\", \"fix\": \"medium\", \"debug\": \"medium\"}",
+      "tests": [
+        "tests/test_pi_session.py"
+      ],
+      "expect_red": [
+        "test_thinking_for_by_hand"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_pi_session.py::test_thinking_for_by_hand"
+      ]
+    },
+    {
+      "label": "session-ok-ignores-settle",
+      "why": "Pi counts as done without finishing",
+      "file": "src/local_llm/agent/pi/session.py",
+      "old": "    out[\"ok\"] = (res.get(\"rc\") == 0 and not res.get(\"killed\") and bool(stats.get(\"settled\")) and not stats.get(\"aborted\")\n                 and stats.get(\"last_stop\") not in FAILED_STOPS)",
+      "new": "    out[\"ok\"] = True",
+      "tests": [
+        "tests/test_pi_session.py"
+      ],
+      "expect_red": [
+        "test_run_once_reports_a_run_that_did_not_settle"
+      ],
+      "test_cmd": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_pi_session.py::test_run_once_reports_a_run_that_did_not_settle"
+      ]
+    }
+  ]
+}

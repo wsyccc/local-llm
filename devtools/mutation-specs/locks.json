@@ -1,0 +1,474 @@
+{
+  "mutations": [
+    {
+      "label": "deploycfg-accepts-unknown-keys",
+      "why": "a misspelled deploy-config key (alowed_peers) must raise, not silently run with some other value",
+      "file": "src/local_llm/serve/deploycfg.py",
+      "old": "extra = sorted(k for k in obj if k not in _REQUIRED and k not in _OPTIONAL)",
+      "new": "extra = []",
+      "tests": [
+        "tests/test_deploycfg.py"
+      ],
+      "expect_red": [
+        "test_an_unknown_top_level_key_is_an_error_not_silently_ignored"
+      ]
+    },
+    {
+      "label": "keys-hash-cache-direct-write",
+      "why": "the proxy reads the key-hash cache per request and rotation does not restart it: writes must be atomic (a direct write = an empty file read rejects legitimate callers)",
+      "file": "src/local_llm/serve/keys.py",
+      "old": "    atomicio.write_text_atomic(path, body, mode=0o600)",
+      "new": "    with open(path, \"w\", encoding=\"utf-8\") as fh:\n        fh.write(body)",
+      "tests": [
+        "tests/test_atomic_write.py"
+      ],
+      "expect_red": [
+        "test_repo_has_no_unatomic_write_to_shared_files"
+      ]
+    },
+    {
+      "label": "conftest-seal-lets-lan-through",
+      "why": "the test network seal only allows loopback: opening it = one test with a wrong address pushes requests into the host's real engine",
+      "file": "tests/conftest.py",
+      "old": "return ipaddress.ip_address(str(host).split(\"%\")[0]).is_loopback",
+      "new": "return bool(host)",
+      "tests": [
+        "tests/test_conftest_seal.py"
+      ],
+      "expect_red": [
+        "test_only_loopback_is_allowed"
+      ]
+    },
+    {
+      "label": "gatebypass-forgets-no-verify",
+      "why": "hard rule: no --no-verify of any kind",
+      "file": "devtools/lib/gatebypass.py",
+      "old": "        if a == \"--no-verify\":",
+      "new": "        if a == \"--no-verify-x\":",
+      "tests": [
+        "tests/test_devtools_gatebypass.py"
+      ]
+    },
+    {
+      "label": "pipeverdict-forgets-git-push",
+      "why": "git push's rc is the only verdict on whether it landed; piping into tail loses it",
+      "file": "devtools/lib/pipeverdict.py",
+      "old": "_RC_ONLY_GIT_SUBS = frozenset({\"push\", \"commit\"})",
+      "new": "_RC_ONLY_GIT_SUBS = frozenset({\"commit\"})",
+      "tests": [
+        "tests/test_devtools_pipeverdict.py"
+      ]
+    },
+    {
+      "label": "readgate-skips-review-guide",
+      "why": "REVIEW_GUIDE.md must be read before writing code",
+      "file": "devtools/lib/readgate.py",
+      "old": "    if needs_guide(rel):\n        out.append(GUIDE)\n",
+      "new": "    if False:\n        out.append(GUIDE)\n",
+      "tests": [
+        "tests/test_devtools_read_gate.py"
+      ],
+      "expect_red": [
+        "test_code_write_needs_review_guide_too"
+      ]
+    },
+    {
+      "label": "prepush-trusts-rc-alone",
+      "why": "rc=0 but no test ran / report unreadable = undecidable, the push must be refused",
+      "file": "devtools/lib/prepush.py",
+      "old": "    if counts[\"tests\"] <= 0 or counts[\"failures\"] or counts[\"errors\"]:",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_devtools_githooks.py::test_judge_needs_a_real_green_report"
+      ]
+    },
+    {
+      "label": "doclayers-cap-raised",
+      "why": "the limits come from measuring the Read tool; raising them = opened but never read",
+      "file": "devtools/lib/doclayers.py",
+      "old": "\nMAX_BYTES = 40_000\n",
+      "new": "\nMAX_BYTES = 60_000\n",
+      "tests": [
+        "tests/test_doc_layers.py"
+      ],
+      "expect_red": [
+        "test_limits_stay_inside_what_the_read_tool_can_read"
+      ]
+    },
+    {
+      "label": "commit-msg-regates-merges",
+      "why": "a merge commit's changes already passed the gates on their own branches; judging again = merges get stuck",
+      "file": "devtools/lib/githookcli.py",
+      "old": "    if gd and os.path.exists(os.path.join(gd, \"MERGE_HEAD\")):",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_devtools_githooks.py::test_commit_msg_does_not_regate_a_merge"
+      ]
+    },
+    {
+      "label": "bash-gate-drops-docs-sync",
+      "why": "one leg missing from the Bash combined gate = that leg never fires",
+      "file": "devtools/hooks/bash_gate.py",
+      "old": "(\"safe-prose\", _safe_prose), (\"docs-sync\", _docs_sync))",
+      "new": "(\"safe-prose\", _safe_prose))",
+      "tests": [
+        "tests/test_devtools_bash_gate.py"
+      ],
+      "expect_red": [
+        "test_docs_sync_blocks_new_code_without_docs"
+      ]
+    },
+    {
+      "label": "doc-teaches-a-bad-flag",
+      "why": "copying from the docs fails = everyone who follows them wastes a round",
+      "file": "docs/design/dev-gates.md",
+      "old": "devtools/mutate check --spec devtools/mutation-specs/locks.json",
+      "new": "devtools/mutate check --spek devtools/mutation-specs/locks.json",
+      "tests": [
+        "tests/test_doc_flag_parity.py"
+      ],
+      "expect_red": [
+        "test_real_repo_docs_only_teach_flags_the_tools_accept"
+      ]
+    },
+    {
+      "label": "doc-restates-a-wrong-default",
+      "why": "a number restated in docs disagrees with the code = a second source of truth",
+      "file": "docs/design/dev-gates.md",
+      "old": "Answers exactly one question: **does this lock have teeth?**",
+      "new": "Answers exactly one question: **does this lock have teeth?** (also: `ENGINE_SLOTS` (4))",
+      "tests": [
+        "tests/test_doc_default_parity.py"
+      ],
+      "expect_red": [
+        "test_real_repo_docs_restate_defaults_correctly"
+      ]
+    },
+    {
+      "label": "sandbox-profile-allows-network",
+      "why": "sandbox kernel rules allow network: with only the kernel layer on, code can connect out",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    lines.append('(allow file-write-data (literal \"/dev/null\"))')",
+      "new": "    lines.append('(allow network*)')\n    lines.append('(allow file-write-data (literal \"/dev/null\"))')",
+      "tests": [
+        "tests/test_sandbox.py::test_network_is_denied_and_the_listener_never_sees_a_connection[kernel-only]"
+      ],
+      "expect_red": [
+        "test_network_is_denied_and_the_listener_never_sees_a_connection[kernel-only]"
+      ]
+    },
+    {
+      "label": "sandbox-hook-allows-network",
+      "why": "sandbox audit hook does not block socket events: with only the second layer on, code can connect out",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "    if event in NET_EVENTS or event.startswith(\"socket.\"):",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_sandbox.py::test_network_is_denied_and_the_listener_never_sees_a_connection[hook-only]"
+      ],
+      "expect_red": [
+        "test_network_is_denied_and_the_listener_never_sees_a_connection[hook-only]"
+      ]
+    },
+    {
+      "label": "sandbox-profile-reads-everything",
+      "why": "sandbox kernel rules allow the root directory as a subpath: the whole file system is readable",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "            [\"(literal %s)\" % r for r in refs(\"L\", read_literals)]",
+      "new": "            [\"(subpath %s)\" % r for r in refs(\"L\", read_literals)]",
+      "tests": [
+        "tests/test_sandbox.py::test_reading_outside_the_input_dir_is_denied[kernel-only]"
+      ],
+      "expect_red": [
+        "test_reading_outside_the_input_dir_is_denied[kernel-only]"
+      ]
+    },
+    {
+      "label": "sandbox-hook-skips-read-roots",
+      "why": "sandbox audit hook does not judge open against readable roots: with only the second layer on, files beyond the input are readable",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "        return None if (p in READ_OK or _under(p, read_roots)) else (\"read\", p)",
+      "new": "        return None  # mutated: no read check",
+      "tests": [
+        "tests/test_sandbox.py::test_reading_outside_the_input_dir_is_denied[hook-only]"
+      ],
+      "expect_red": [
+        "test_reading_outside_the_input_dir_is_denied[hook-only]"
+      ]
+    },
+    {
+      "label": "sandbox-hook-ignores-write-mode",
+      "why": "sandbox audit hook ignores the open mode: with only the second layer on, files can be written",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "            return None if p in WRITE_OK else (\"write\", p)",
+      "new": "            return None  # mutated: no write check",
+      "tests": [
+        "tests/test_sandbox.py::test_writes_are_denied_even_into_the_input_dir"
+      ],
+      "expect_red": [
+        "test_writes_are_denied_even_into_the_input_dir[hook-only]"
+      ]
+    },
+    {
+      "label": "sandbox-hook-allows-processes",
+      "why": "sandbox audit hook does not block process events: with only the second layer on, subprocesses can be started",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "    if event in PROC_EVENTS:\n        return (\"process\", event)",
+      "new": "    if False:\n        return (\"process\", event)",
+      "tests": [
+        "tests/test_sandbox.py::test_starting_processes_is_denied"
+      ],
+      "expect_red": [
+        "test_starting_processes_is_denied[subprocess-hook-only]"
+      ]
+    },
+    {
+      "label": "sandbox-hook-allows-ctypes",
+      "why": "sandbox audit hook does not block ctypes: memory can be patched directly, making the second layer meaningless",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "BLOCKED_MODULES = (\"ctypes\", \"_ctypes\")",
+      "new": "BLOCKED_MODULES = ()",
+      "tests": [
+        "tests/test_sandbox.py::test_ctypes_is_refused"
+      ],
+      "expect_red": [
+        "test_ctypes_is_refused"
+      ]
+    },
+    {
+      "label": "sandbox-inherits-caller-env",
+      "why": "sandbox child inherits the caller's env: keys in it become readable by model-written code",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    return {\"PATH\": \"/usr/bin:/bin\", \"HOME\": root, \"TMPDIR\": root}",
+      "new": "    return dict(os.environ, PATH=\"/usr/bin:/bin\", HOME=root, TMPDIR=root)",
+      "tests": [
+        "tests/test_sandbox.py::test_the_child_env_carries_none_of_the_callers_variables"
+      ],
+      "expect_red": [
+        "test_the_child_env_carries_none_of_the_callers_variables"
+      ]
+    },
+    {
+      "label": "sandbox-no-cpu-rlimit",
+      "why": "sandbox bootstrap sets no CPU limit: an infinite loop can only be stopped by the wall clock",
+      "file": "src/local_llm/agent/sandbox_child.py",
+      "old": "    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + CPU_HARD_EXTRA_S))",
+      "new": "    pass  # mutated: no cpu rlimit",
+      "tests": [
+        "tests/test_sandbox.py::test_cpu_limit_kills_a_busy_loop"
+      ],
+      "expect_red": [
+        "test_cpu_limit_kills_a_busy_loop"
+      ]
+    },
+    {
+      "label": "sandbox-no-wall-clock",
+      "why": "sandbox watchdog ignores the wall clock: sleep burns no CPU and is never reaped",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "            elif now - t0 >= limits.wall_s:",
+      "new": "            elif False:",
+      "tests": [
+        "tests/test_sandbox.py::test_wall_clock_limit_kills_and_says_so"
+      ],
+      "expect_red": [
+        "test_wall_clock_limit_kills_and_says_so"
+      ]
+    },
+    {
+      "label": "sandbox-output-never-over",
+      "why": "sandbox output over the limit does not set the flag: an infinite print runs until the wall clock",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "                if self.total > self.cap:\n                    self.over.set()",
+      "new": "                if self.total > self.cap:\n                    pass",
+      "tests": [
+        "tests/test_sandbox.py::test_output_limit_kills_and_keeps_only_the_head"
+      ],
+      "expect_red": [
+        "test_output_limit_kills_and_keeps_only_the_head"
+      ]
+    },
+    {
+      "label": "sandbox-cancel-checked-late",
+      "why": "cancel-flag-checked-only-in-wait-loops: the sandbox does not check cancellation before starting the process",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    if cancel is not None and cancel.is_set():\n        return Outcome(KIND_CANCELLED",
+      "new": "    if False:\n        return Outcome(KIND_CANCELLED",
+      "tests": [
+        "tests/test_sandbox.py::test_cancel_before_start_starts_nothing"
+      ],
+      "expect_red": [
+        "test_cancel_before_start_starts_nothing"
+      ]
+    },
+    {
+      "label": "sandbox-unavailable-falls-back",
+      "why": "sandbox unavailable falls back to running unisolated",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    if not ok:\n        return Outcome(KIND_UNAVAILABLE",
+      "new": "    if False:\n        return Outcome(KIND_UNAVAILABLE",
+      "tests": [
+        "tests/test_sandbox.py::test_unsupported_platform_is_unavailable_and_never_runs_unsandboxed"
+      ],
+      "expect_red": [
+        "test_unsupported_platform_is_unavailable_and_never_runs_unsandboxed"
+      ]
+    },
+    {
+      "label": "sandbox-not-started-is-a-code-error",
+      "why": "sandbox failing to start (sandbox_apply failed) treated as a code crash",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    if not started:\n        return KIND_UNAVAILABLE",
+      "new": "    if not started:\n        return KIND_CRASHED",
+      "tests": [
+        "tests/test_sandbox.py::test_a_sandbox_that_fails_to_apply_is_unavailable_not_a_code_error"
+      ],
+      "expect_red": [
+        "test_a_sandbox_that_fails_to_apply_is_unavailable_not_a_code_error"
+      ]
+    },
+    {
+      "label": "sandbox-tool-text-over-cap",
+      "why": "sandbox text returned to the model leaves no headroom under the toolloop cap: truncated in the middle, the stdout tail / result lost",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "        room = budget - used - len(\"stdout:\\n\") - 1",
+      "new": "        room = budget * 2",
+      "tests": [
+        "tests/test_sandbox.py::test_tool_text_fits_the_tool_loop_cap_and_puts_the_error_first"
+      ],
+      "expect_red": [
+        "test_tool_text_fits_the_tool_loop_cap_and_puts_the_error_first"
+      ]
+    },
+    {
+      "label": "sandbox-python-home-covers-user-home",
+      "why": "sandbox does not check how the Python install dir relates to $HOME: installed above $HOME, all of $HOME becomes a readable root",
+      "file": "src/local_llm/agent/sandbox.py",
+      "old": "    if home == \"/\" or user_home == home or user_home.startswith(home.rstrip(\"/\") + \"/\"):",
+      "new": "    if False:",
+      "tests": [
+        "tests/test_sandbox.py::test_a_python_installed_at_or_above_home_is_refused"
+      ],
+      "expect_red": [
+        "test_a_python_installed_at_or_above_home_is_refused"
+      ]
+    },
+    {
+      "label": "update-major-is-auto",
+      "why": "policy is minor versions automatic, major versions ask: the plan also auto-upgrades when major.minor changes",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        elif same_series(want, have):\n            out.append(Step(part, have, want, \"auto\"))\n",
+      "new": "        elif True:\n            out.append(Step(part, have, want, \"auto\"))\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_plan_small_bumps_auto_big_bumps_ask_refused_versions_are_not_retried",
+        "tests/test_strataupdate.py::test_big_bump_only_asks_once"
+      ],
+      "expect_red": [
+        "test_plan_small_bumps_auto_big_bumps_ask_refused_versions_are_not_retried"
+      ]
+    },
+    {
+      "label": "update-forgets-refused",
+      "why": "a version that broke and was rolled back is not recorded, so the next tick breaks it again",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        st.setdefault(\"refused\", {}).setdefault(part, []).append(offered)\n",
+      "new": "        st.setdefault(\"refused_x\", {}).setdefault(part, []).append(offered)\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_failed_smoke_rolls_back_and_never_retries_that_version"
+      ],
+      "expect_red": [
+        "test_failed_smoke_rolls_back_and_never_retries_that_version"
+      ]
+    },
+    {
+      "label": "smoke-think-off-ignores-reasoning",
+      "why": "post-upgrade health check: thinking still on while disabled counts as passing (a changed thinking-field format goes unnoticed)",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        if reasoning.strip():\n",
+      "new": "        if False and reasoning.strip():\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_smoke_verdicts"
+      ],
+      "expect_red": [
+        "test_smoke_verdicts"
+      ]
+    },
+    {
+      "label": "strata-key-in-argv",
+      "why": "the Strata engine key on the command line (visible in ps); it must only go via env STRATA_API_KEY",
+      "file": "src/local_llm/engines/strata_inkling.py",
+      "old": "    return out, {\"STRATA_API_KEY\": engine_key, \"HF_HUB_OFFLINE\": \"1\"}\n",
+      "new": "    return out + [\"--api-key\", engine_key], {\"STRATA_API_KEY\": engine_key, \"HF_HUB_OFFLINE\": \"1\"}\n",
+      "tests": [
+        "tests/test_engines.py::test_strata_argv_and_env_exactly"
+      ],
+      "expect_red": [
+        "test_strata_argv_and_env_exactly"
+      ]
+    },
+    {
+      "label": "health-no-config-row",
+      "why": "the run config the engine read at start differs from the current declaration and the health check does not report it (nobody knows a Control upgrade / profile change needs a restart)",
+      "file": "src/local_llm/serve/health.py",
+      "old": "    if engine_up and engine_files_want:\n",
+      "new": "    if False and engine_files_want:\n",
+      "tests": [
+        "tests/test_health.py::test_judge_config_row_is_pending_when_the_run_config_changed"
+      ],
+      "expect_red": [
+        "test_judge_config_row_is_pending_when_the_run_config_changed"
+      ]
+    },
+    {
+      "label": "update-argv-updates-everything",
+      "why": "strata update upgrades Control together with the engine by default: without --no-control / --no-engine, a major version needing the owner's approval rides along with a minor one",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    if acts.get(\"control\") != \"auto\":\n        out.append(\"--no-control\")\n",
+      "new": "    if False:\n        out.append(\"--no-control\")\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_update_argv_only_updates_the_auto_parts"
+      ],
+      "expect_red": [
+        "test_update_argv_only_updates_the_auto_parts"
+      ]
+    },
+    {
+      "label": "update-stops-engine-and-leaves",
+      "why": "when the auto-update tick is killed midway (SIGTERM / exception) the engine is not started again and stays down",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "            if not started:\n                env.pm2(\"start\", d.engine_app)",
+      "new": "            if False:\n                env.pm2(\"start\", d.engine_app)",
+      "tests": [
+        "tests/test_strataupdate.py::test_an_interrupted_update_restarts_the_engine_and_the_next_beat_checks_it"
+      ],
+      "expect_red": [
+        "test_an_interrupted_update_restarts_the_engine_and_the_next_beat_checks_it"
+      ]
+    },
+    {
+      "label": "update-records-asked-without-notifying",
+      "why": "records \"asked\" even though the direct message was not sent: the owner never learns of the major version",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "        out[\"notify_failed\"] = True\n        out[\"problems\"].append(\"owner not notified (notify_cmd missing or failed): \" + text.splitlines()[0][:120])\n        return False\n",
+      "new": "        out[\"notify_failed\"] = True\n        out[\"problems\"].append(\"owner not notified (notify_cmd missing or failed): \" + text.splitlines()[0][:120])\n        return True\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_a_failed_notification_is_not_recorded_as_asked"
+      ],
+      "expect_red": [
+        "test_a_failed_notification_is_not_recorded_as_asked"
+      ]
+    },
+    {
+      "label": "smoke-vision-streams",
+      "why": "post-upgrade contract check: the vision request carries stream=True (reusing probe.vision_body), comes back as SSE, cannot be read as JSON -> undecidable -> a good upgrade gets rolled back",
+      "file": "src/local_llm/serve/strataupdate.py",
+      "old": "    vis.update(enable_thinking=False, temperature=0, stream=False)        # the probe's copy streams; the smoke test reads non-streaming JSON\n    vis.pop(\"stream_options\", None)\n",
+      "new": "    vis.update(enable_thinking=False, temperature=0)\n",
+      "tests": [
+        "tests/test_strataupdate.py::test_smoke_cases_are_all_non_streaming"
+      ],
+      "expect_red": [
+        "test_smoke_cases_are_all_non_streaming"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-llm"
+dynamic = ["version"]
+description = "Local LLM service on the LAN: proxy/scheduler server, stdlib-only client, Pi agent bridge."
+readme = "README.md"
+requires-python = ">=3.12"
+# The runtime is stdlib only (a requirement of the callers). The embedding worker's torch / sentence-transformers live in the host's own separate venv, not as dependencies of this package.
+dependencies = []
+
+[project.scripts]
+local-llm = "local_llm.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "local_llm.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Non-.py runtime files: the guard extension for the device-profile Pi tool loop (`local_llm.agent.pi.guard.EXTENSION_PATH`; must be included when callers install by tag).
+[tool.setuptools.package-data]
+"local_llm.agent.pi" = ["*.ts"]
